@@ -37,6 +37,31 @@ public partial class PairingPanel : UserControl
     _pairing = pairing;
     HostBox.Text = host;
     AccountBox.Text = accountId;
+    ShowAppCodeRow(!pairing.AccountLookup.IsConfigured);
+  }
+
+  /// <summary>Saves the pasted Remote Play app code, then hides its row.</summary>
+  private void OnSaveAppCode(object sender, RoutedEventArgs e)
+  {
+    try
+    {
+      Pairing.AccountLookup.SaveAppCode(ClientIdBox.Text, ClientSecretBox.Text);
+      ClientIdBox.Clear();
+      ClientSecretBox.Clear();
+      ShowAppCodeRow(false);
+      ShowAccountResult("Đã lưu mã ứng dụng PSN. Giờ bấm \"Đăng nhập PSN\", đăng nhập, dán địa chỉ trang hiện ra rồi bấm \"Lấy ID\".");
+    }
+    catch (DomainException ex)
+    {
+      ShowAccountResult(ex.Message);
+    }
+  }
+
+  private void ShowAppCodeRow(bool show)
+  {
+    var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    AppCodeLabel.Visibility = visibility;
+    AppCodeRow.Visibility = visibility;
   }
 
   private Ps5PairingService Pairing =>
