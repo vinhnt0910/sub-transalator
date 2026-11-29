@@ -119,12 +119,15 @@ public sealed class SubtitleServer : IAsyncDisposable
   /// <summary>Connects the phone remote page to the app; until then its API answers 503.</summary>
   public void SetRemote(IRemoteControl remote) => _remote = remote;
 
-  /// <summary>Shows a subtitle line on every TV.</summary>
-  public Task SendSubtitle(string vietnamese, string english)
+  /// <summary>
+  /// Shows a subtitle line on every TV. <paramref name="lineId"/> names the game line it belongs to: the TV slides a
+  /// new line in, and fades a draft, a streamed part or a better translation of the same line in place.
+  /// </summary>
+  public Task SendSubtitle(string vietnamese, string english, long lineId = 0)
   {
     _isShowingSubtitle = vietnamese.Length > 0;
     _sentBounds = _textBounds;
-    return Broadcast(new { type = "subtitle", seq = Interlocked.Increment(ref _sequence), vi = vietnamese, en = english, speaker = string.Empty, cover = Cover() });
+    return Broadcast(new { type = "subtitle", seq = Interlocked.Increment(ref _sequence), line = lineId, vi = vietnamese, en = english, speaker = string.Empty, cover = Cover() });
   }
 
   /// <summary>The panel over the game's own subtitle, or null when covering is off or the text position is unknown.</summary>
@@ -514,6 +517,7 @@ public sealed class SubtitleServer : IAsyncDisposable
       sharp = style.IsSharp,
       speakerColor = style.SpeakerColor,
       boxColor = style.BoxColor,
+      transition = style.Transition,
       matchGame = true,   // the size is a percent of the game's own subtitle (once measured)
       gameRow = _profile.SubtitleRowHeight ?? 0,   // 0 until this game's subtitle size was measured
     });

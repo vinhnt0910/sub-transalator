@@ -316,6 +316,7 @@ public partial class MainWindow : Window, IRemoteControl
       TvStyleOptions.SpeakerColors.Select(o => o.Value.StartsWith('#') ? o.Value : string.Empty).ToList()),
     (RemoteSettingKeys.Background, "Nền chữ", TvBackgroundBox, null),
     (RemoteSettingKeys.BoxColor, "Khung dịch màn hình", TvBoxColorBox, null),
+    (RemoteSettingKeys.Transition, "Chuyển câu", TvTransitionBox, null),
   ];
 
   private IReadOnlyList<RemoteSetting> CurrentStyle() =>
@@ -636,6 +637,7 @@ public partial class MainWindow : Window, IRemoteControl
     Fill(TvEdgeBox, TvStyleOptions.Edges.Select(o => o.Label), TvStyleOptions.Edges.Select(o => o.Value).ToList().IndexOf(style.Edge));
     Fill(TvSharpBox, TvStyleOptions.Sharpness.Select(o => o.Label), TvStyleOptions.Sharpness.Select(o => o.Value).ToList().IndexOf(style.IsSharp));
     Fill(TvBoxColorBox, TvStyleOptions.BoxColors.Select(o => o.Label), TvStyleOptions.BoxColors.Select(o => o.Value).ToList().IndexOf(style.BoxColor));
+    Fill(TvTransitionBox, TvStyleOptions.Transitions.Select(o => o.Label), TvStyleOptions.Transitions.Select(o => o.Value).ToList().IndexOf(style.Transition));
 
     static void Fill(ComboBox box, IEnumerable<object> items, int selected)
     {
@@ -689,6 +691,7 @@ public partial class MainWindow : Window, IRemoteControl
       Edge = TvStyleOptions.Edges[Math.Max(0, TvEdgeBox.SelectedIndex)].Value,
       IsSharp = TvStyleOptions.Sharpness[Math.Max(0, TvSharpBox.SelectedIndex)].Value,
       BoxColor = TvStyleOptions.BoxColors[Math.Max(0, TvBoxColorBox.SelectedIndex)].Value,
+      Transition = TvStyleOptions.Transitions[Math.Max(0, TvTransitionBox.SelectedIndex)].Value,
     });
     _ = _services.Server.SendStyle();
     ShowTvStyleSummary();

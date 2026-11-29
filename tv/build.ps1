@@ -20,7 +20,7 @@ if ($LASTEXITCODE) { throw 'aapt2 compile failed' }
 $assetArgs = @(); if (Test-Path "$proj\assets") { $assetArgs = @('-A', "$proj\assets") }   # fonts packed in the app
 & "$bt\aapt2.exe" link -o "$out\unsigned.apk" -I $jar --manifest "$proj\AndroidManifest.xml" @assetArgs `
     --java "$out\gen" --min-sdk-version 24 --target-sdk-version 34 `
-    --version-code 29 --version-name 1.0 "$out\res.zip"
+    --version-code 30 --version-name 1.1 "$out\res.zip"
 if ($LASTEXITCODE) { throw 'aapt2 link failed' }
 
 # 2. Java -> class files

@@ -62,6 +62,8 @@ public class OverlayService extends Service {
     static final String KEY_EDGE = "edge";                // "outline", "outline-bold", "shadow" or "none"
     static final String KEY_SHARP = "sharp";              // 1: draw the subtitle at the panel's full resolution
     static final String DEFAULT_EDGE = "outline";
+    static final String KEY_TRANSITION = "transition";    // line changes: "slide", "fade" or "none"
+    static final String TRANSITION_SLIDE = "slide";
     static final String KEY_BOX_COLOR = "boxColor";       // screen translation boxes: "menu" (game's colours) or "dark"
     static final String BOX_COLOR_MENU = "menu";
     private static final float OUTLINE_SHARE = 0.10f;      // outline width, share of the text size
@@ -134,6 +136,22 @@ public class OverlayService extends Service {
     private volatile double gameRowHeight;
 
     private boolean hasLiveSubtitle;
+
+    // Line changes: the old line slides up and fades, the new one slides up into place (like subtitles rolling); a
+    // better translation of the same line fades in place; text that only grows (streamed, or a next speaker added
+    // below) changes without motion.
+    private static final int T_NONE = 0, T_IN = 1, T_SLIDE = 2, T_REFINE = 3, T_OUT = 4;
+    private static final long SLIDE_MS = 220, REFINE_MS = 160, OUT_MS = 180;
+    private static final int SLIDE_DP = 22;
+    private android.animation.ValueAnimator transition;
+    private android.widget.ImageView ghostView;
+    private android.graphics.Bitmap ghost;
+    private int ghostLeft, ghostTop;
+    private float ghostShift, ghostAlpha, cardShift, cardFade = 1f;
+    private int pendingTransition = T_NONE;
+    private long shownLine;
+    private String shownVi = "";
+
     // Held in a field: SharedPreferences only keeps weak references to listeners.
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener = (p, key) -> {
         if (KEY_SCALE.equals(key) || KEY_BG.equals(key) || KEY_POS.equals(key) || KEY_TEXT_COLOR.equals(key)
@@ -316,6 +334,12 @@ public class OverlayService extends Service {
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         root.addView(card, cardLp);
+        // The previous line as a picture, sliding up and fading while the new one comes in (normal mode only; the
+        // sharp layer draws the same picture itself).
+        ghostView = new android.widget.ImageView(this);
+        ghostView.setVisibility(View.GONE);
+        root.addView(ghostView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
         createSharpLayer();
         // Text, size or position changed: draw the card again into the sharp layer once it is laid out.
         root.getViewTreeObserver().addOnGlobalLayoutListener(this::redrawSharp);
@@ -505,12 +529,18 @@ public class OverlayService extends Service {
         if (sharpView == null || !isSharpReady) return;
         boolean show = isSharp() && card != null && card.getVisibility() == View.VISIBLE && card.getWidth() > 0;
         boolean showBoxes = isSharp() && boxLayer != null && boxLayer.getChildCount() > 0;
+        android.graphics.Bitmap oldLine = isSharp() ? ghost : null;   // the previous line, still sliding away
         android.graphics.Rect now = show
                 ? new android.graphics.Rect(
-                        (int) Math.floor(cardLeft * sharpScale), (int) Math.floor(cardTop * sharpScale),
+                        (int) Math.floor(cardLeft * sharpScale), (int) Math.floor((cardTop + cardShift) * sharpScale),
                         (int) Math.ceil((cardLeft + card.getWidth()) * sharpScale),
-                        (int) Math.ceil((cardTop + card.getHeight()) * sharpScale))
+                        (int) Math.ceil((cardTop + cardShift + card.getHeight()) * sharpScale))
                 : new android.graphics.Rect();
+        if (oldLine != null) {
+            now.union((int) Math.floor(ghostLeft * sharpScale), (int) Math.floor((ghostTop + ghostShift) * sharpScale),
+                    (int) Math.ceil((ghostLeft + oldLine.getWidth()) * sharpScale),
+                    (int) Math.ceil((ghostTop + ghostShift + oldLine.getHeight()) * sharpScale));
+        }
         if (showBoxes) {
             // Screen translation boxes can be anywhere: redraw the whole layer.
             now.union(0, 0, Math.round(root.getWidth() * sharpScale), Math.round(root.getHeight() * sharpScale));
@@ -537,12 +567,23 @@ public class OverlayService extends Service {
                 boxLayer.draw(canvas);
                 canvas.restore();
             }
-            if (show) {
+            if (oldLine != null && ghostAlpha > 0f) {
                 canvas.save();
                 canvas.scale(sharpScale, sharpScale);
-                canvas.translate(cardLeft, cardTop);
-                card.draw(canvas);
+                android.graphics.Paint fade = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+                fade.setAlpha(Math.round(ghostAlpha * 255));
+                canvas.drawBitmap(oldLine, ghostLeft, ghostTop + ghostShift, fade);
                 canvas.restore();
+            }
+            if (show && cardFade > 0f) {
+                int saved = canvas.save();
+                canvas.scale(sharpScale, sharpScale);
+                canvas.translate(cardLeft, cardTop + cardShift);
+                if (cardFade < 1f) {
+                    canvas.saveLayerAlpha(0, 0, card.getWidth(), card.getHeight(), Math.round(cardFade * 255));
+                }
+                card.draw(canvas);
+                canvas.restoreToCount(saved);
             }
             lastSharpRect.set(now);
         } catch (RuntimeException e) {
@@ -625,6 +666,7 @@ public class OverlayService extends Service {
         changed |= putString(p, e, KEY_EDGE, msg.optString("edge", DEFAULT_EDGE));
         changed |= putInt(p, e, KEY_SHARP, msg.optBoolean("sharp", true) ? 1 : 0);
         changed |= putString(p, e, KEY_BOX_COLOR, msg.optString("boxColor", BOX_COLOR_MENU));
+        changed |= putString(p, e, KEY_TRANSITION, msg.optString("transition", TRANSITION_SLIDE));
         if (changed) e.apply();
     }
 
@@ -757,8 +799,119 @@ public class OverlayService extends Service {
             updateCover(top, card.getWidth(), h);
             cardLeft = (root.getWidth() - card.getWidth()) / 2;
             cardTop = top;
-            redrawSharp();
+            int kind = pendingTransition;
+            pendingTransition = T_NONE;
+            if (kind != T_NONE) startTransition(kind);
+            else redrawSharp();
         });
+    }
+
+    /** How the shown line changes into {@code vi} of game line {@code lineId} (see T_ constants). */
+    private int transitionFor(String vi, long lineId) {
+        boolean isShown = card.getVisibility() == View.VISIBLE && !shownVi.isEmpty();
+        if (!isShown) return T_IN;
+        if (vi.equals(shownVi)) return T_NONE;
+        if (withoutEllipsis(vi).startsWith(withoutEllipsis(shownVi))) return T_NONE;   // the same text, growing
+        if (lineId != 0 && lineId == shownLine) return T_REFINE;   // a draft or part replaced by the final text
+        return T_SLIDE;
+    }
+
+    private static String withoutEllipsis(String text) {
+        String t = text.trim();
+        return t.endsWith("…") ? t.substring(0, t.length() - 1).trim() : t;
+    }
+
+    /** Keeps a picture of the card as it is now, to animate it away while the card shows the next text. */
+    private void snapshotCard() {
+        ghost = null;
+        if (card.getVisibility() != View.VISIBLE || card.getWidth() <= 0 || card.getHeight() <= 0) return;
+        try {
+            ghost = android.graphics.Bitmap.createBitmap(card.getWidth(), card.getHeight(),
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            card.draw(new Canvas(ghost));   // View.draw ignores the card's own alpha (0 in sharp mode)
+            ghostLeft = cardLeft;
+            ghostTop = cardTop;
+        } catch (RuntimeException | OutOfMemoryError e) {
+            ghost = null;
+        }
+    }
+
+    /** Runs one line change; a change still running jumps to its end first. */
+    private void startTransition(int kind) {
+        String style = prefs(this).getString(KEY_TRANSITION, TRANSITION_SLIDE);
+        if ("none".equals(style)) {
+            if (transition != null) transition.end();
+            finishTransition();   // the new text simply replaces the old one
+            return;
+        }
+        final boolean slides = TRANSITION_SLIDE.equals(style);
+        android.graphics.Bitmap next = ghost;   // ending the running change drops its picture, not this one
+        int nextLeft = ghostLeft, nextTop = ghostTop;
+        if (transition != null) transition.end();
+        ghost = next;
+        ghostLeft = nextLeft;
+        ghostTop = nextTop;
+        final float shift = dp(SLIDE_DP);
+        final boolean hasGhost = ghost != null && (kind == T_SLIDE || kind == T_REFINE || kind == T_OUT);
+        final boolean moves = slides && (kind == T_SLIDE || kind == T_IN || kind == T_OUT);
+        long duration = kind == T_REFINE ? REFINE_MS : kind == T_OUT ? OUT_MS : SLIDE_MS;
+        if (!hasGhost) ghost = null;
+        transition = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        transition.setDuration(duration);
+        transition.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+        transition.addUpdateListener(a -> {
+            float p = (float) a.getAnimatedValue();
+            ghostShift = moves ? -shift * p : 0f;
+            ghostAlpha = 1f - Math.min(1f, p * 1.4f);   // the old line is gone a little before the new one settles
+            cardShift = kind == T_OUT ? 0f : moves ? shift * (1f - p) : 0f;
+            cardFade = kind == T_OUT ? 0f : p;
+            applyTransition();
+        });
+        transition.addListener(new TransitionEnd(this));
+        if (ghost != null && !isSharp()) {
+            ghostView.setImageBitmap(ghost);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) ghostView.getLayoutParams();
+            lp.leftMargin = ghostLeft;
+            lp.topMargin = ghostTop;
+            ghostView.setLayoutParams(lp);
+        }
+        transition.start();
+    }
+
+    // Static on purpose (see FeedListener): non-static inner classes crash d8 34.0.0.
+    static final class TransitionEnd extends android.animation.AnimatorListenerAdapter {
+        private final OverlayService service;
+        TransitionEnd(OverlayService service) { this.service = service; }
+        @Override public void onAnimationEnd(android.animation.Animator animation) { service.finishTransition(); }
+    }
+
+    /** The line change is over: the card stands in place and the old line's picture is dropped. */
+    void finishTransition() {
+        ghost = null;
+        ghostShift = 0f;
+        ghostAlpha = 0f;
+        cardShift = 0f;
+        cardFade = 1f;
+        applyTransition();
+    }
+
+    /** Puts the animation state on screen: view properties in normal mode, a redraw of the sharp layer in 4K mode. */
+    private void applyTransition() {
+        if (isSharp()) {
+            ghostView.setVisibility(View.GONE);
+        } else {
+            card.setTranslationY(cardShift);
+            card.setAlpha(cardFade);
+            if (ghost != null) {
+                ghostView.setVisibility(View.VISIBLE);
+                ghostView.setTranslationY(ghostShift);
+                ghostView.setAlpha(ghostAlpha);
+            } else {
+                ghostView.setVisibility(View.GONE);
+                ghostView.setImageBitmap(null);
+            }
+        }
+        redrawSharp();
     }
 
     private void showSubtitle(JSONObject msg) {
@@ -774,10 +927,15 @@ public class OverlayService extends Service {
             applyStyle();   // card background off over a panel, back on beside the game's subtitle
         }
         if (vi.isEmpty()) {
-            card.setVisibility(View.GONE);
+            fadeOutLine();
             hideCover();
-            redrawSharp();
         } else {
+            long lineId = msg.optLong("line", 0);
+            int kind = transitionFor(vi, lineId);
+            if (kind == T_SLIDE || kind == T_REFINE) snapshotCard();   // before the card gets the new text
+            shownVi = vi;
+            shownLine = lineId;
+            pendingTransition = kind;   // started by positionCard once the new text is laid out
             if (!speaker.isEmpty()) {
                 SpannableStringBuilder sb = new SpannableStringBuilder(speaker.replaceAll(":$", "").trim());
                 sb.setSpan(new ForegroundColorSpan(Color.parseColor(colorFor(speaker))), 0, sb.length(),
@@ -885,9 +1043,21 @@ public class OverlayService extends Service {
             cover = null;   // a preview of the TV settings then shows at the normal position
             applyStyle();
         }
-        if (card != null) card.setVisibility(View.GONE);
+        if (card != null) fadeOutLine();
         if (boxLayer != null) boxLayer.removeAllViews();
         redrawSharp();
+    }
+
+    /** Hides the line: its picture slides up a little and fades instead of vanishing at once. */
+    private void fadeOutLine() {
+        boolean wasShown = card.getVisibility() == View.VISIBLE && !shownVi.isEmpty();
+        if (wasShown) snapshotCard();
+        card.setVisibility(View.GONE);
+        shownVi = "";
+        shownLine = 0;
+        pendingTransition = T_NONE;
+        if (wasShown && ghost != null) startTransition(T_OUT);
+        else redrawSharp();
     }
 
     void flashStatus(String text) {

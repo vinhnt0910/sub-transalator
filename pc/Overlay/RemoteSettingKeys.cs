@@ -30,7 +30,10 @@ public static class RemoteSettingKeys
   /// <summary>Look of the screen translation boxes.</summary>
   public const string BoxColor = "boxColor";
 
+  /// <summary>How one TV line gives way to the next.</summary>
+  public const string Transition = "transition";
+
   /// <summary>Every accepted key; anything else is rejected.</summary>
   public static readonly IReadOnlySet<string> All =
-    new HashSet<string>([Cover, Position, Font, Scale, Weight, TextColor, SpeakerColor, Background, BoxColor], StringComparer.Ordinal);
+    new HashSet<string>([Cover, Position, Font, Scale, Weight, TextColor, SpeakerColor, Background, BoxColor, Transition], StringComparer.Ordinal);
 }

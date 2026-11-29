@@ -530,6 +530,7 @@
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
+                      <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Text="VỊ TRÍ BẢN DỊCH" Style="{StaticResource FieldLabel}" Margin="0,0,10,0" />
                     <ComboBox Grid.Column="1" Grid.ColumnSpan="5" x:Name="SubtitleCoverBox" SelectionChanged="OnSubtitleCoverChanged"
@@ -566,6 +567,9 @@
                     <TextBlock Grid.Row="4" Grid.Column="4" Text="KHUNG DỊCH MH" Style="{StaticResource FieldLabel}" Margin="18,10,10,0" />
                     <ComboBox Grid.Row="4" Grid.Column="5" x:Name="TvBoxColorBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0"
                               ToolTip="Nền khung dịch màn hình (menu, thư, vật phẩm): lấy đúng màu nền menu game với chữ tương phản, hoặc nền tối" />
+                    <TextBlock Grid.Row="6" Text="CHUYỂN CÂU" Style="{StaticResource FieldLabel}" Margin="0,10,10,0" />
+                    <ComboBox Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="3" x:Name="TvTransitionBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0"
+                              ToolTip="Câu mới thay câu cũ trên TV: trượt lên mượt (câu cũ trượt lên và mờ đi), mờ dần tại chỗ, hoặc hiện tức thì. Bản dịch tốt hơn của cùng câu luôn mờ dần tại chỗ" />
                   </Grid>
                 </StackPanel>
               </local:GlassCard>
