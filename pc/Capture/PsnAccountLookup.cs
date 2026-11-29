@@ -25,22 +25,41 @@ public sealed class PsnAccountLookup
   private const int AccountIdBytes = 8;
 
   private readonly IHttpClientFactory _httpClientFactory;
+  private readonly UserSettingsStore _userSettings;
   private readonly ILogger<PsnAccountLookup> _logger;
 
   /// <summary>Constructor.</summary>
-  public PsnAccountLookup(IHttpClientFactory httpClientFactory, ILogger<PsnAccountLookup> logger)
+  public PsnAccountLookup(IHttpClientFactory httpClientFactory, UserSettingsStore userSettings, ILogger<PsnAccountLookup> logger)
   {
     _httpClientFactory = httpClientFactory;
+    _userSettings = userSettings;
     _logger = logger;
   }
 
-  /// <summary>True when the client id and secret are set (environment variables, see <see cref="ApiKeyNames"/>).</summary>
-  public bool IsConfigured => ApiKeyNames.Read(ApiKeyNames.PsnClientId) is not null && ApiKeyNames.Read(ApiKeyNames.PsnClientSecret) is not null;
+  /// <summary>True when the Remote Play app code is known (pasted in the app, or the environment variables).</summary>
+  public bool IsConfigured => ClientId is not null && ClientSecret is not null;
+
+  /// <summary>Remote Play app client id: the environment variable wins over the code pasted in the app.</summary>
+  private string? ClientId => ApiKeyNames.Read(ApiKeyNames.PsnClientId) ?? NullIfBlank(_userSettings.PsnClientId);
+
+  /// <summary>Remote Play app client secret: the environment variable wins over the code pasted in the app.</summary>
+  private string? ClientSecret => ApiKeyNames.Read(ApiKeyNames.PsnClientSecret) ?? NullIfBlank(_userSettings.PsnClientSecret);
+
+  /// <summary>Saves the Remote Play app code pasted in the pairing panel (kept in the user's settings, not in the app).</summary>
+  public void SaveAppCode(string clientId, string clientSecret)
+  {
+    if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+    {
+      throw new DomainException("PSN_APP_CODE_EMPTY", "Dán cả Client ID và Client Secret rồi bấm Lưu.");
+    }
+
+    _userSettings.SavePsnAppCode(clientId, clientSecret);
+  }
 
   /// <summary>Sony's sign-in page; after signing in the browser shows the redirect link to paste back.</summary>
   public string LoginUrl()
   {
-    var clientId = ApiKeyNames.Read(ApiKeyNames.PsnClientId) ?? throw NotConfigured();
+    var clientId = ClientId ?? throw NotConfigured();
     return $"{AuthorizeUrl}?service_entity=urn:service-entity:psn&response_type=code&client_id={Uri.EscapeDataString(clientId)}" +
       $"&redirect_uri={Uri.EscapeDataString(RedirectUrl)}&scope={Uri.EscapeDataString(Scope)}&request_locale=en_US&ui=pr" +
       "&service_logo=ps&layout_type=popup&smcid=remoteplay&prompt=always&PlatformPrivacyWs1=minimal";
@@ -50,8 +69,8 @@ public sealed class PsnAccountLookup
   public async Task<string> AccountIdFrom(string redirectLink, CancellationToken cancellationToken)
   {
     var code = CodeFrom(redirectLink);
-    var clientId = ApiKeyNames.Read(ApiKeyNames.PsnClientId) ?? throw NotConfigured();
-    var clientSecret = ApiKeyNames.Read(ApiKeyNames.PsnClientSecret) ?? throw NotConfigured();
+    var clientId = ClientId ?? throw NotConfigured();
+    var clientSecret = ClientSecret ?? throw NotConfigured();
     var basic = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}")));
     var client = _httpClientFactory.CreateClient(HttpClientName);
     try
@@ -129,6 +148,8 @@ public sealed class PsnAccountLookup
     throw new DomainException("PSN_CODE_MISSING", "Link không có mã đăng nhập (phần \"code=...\"). Hãy dán nguyên địa chỉ trang sau khi đăng nhập.");
   }
 
+  private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
   private static DomainException NotConfigured() =>
-    new("PSN_CLIENT_NOT_SET", $"Chưa đặt {ApiKeyNames.PsnClientId} và {ApiKeyNames.PsnClientSecret} (mã ứng dụng Remote Play, xem README).");
+    new("PSN_CLIENT_NOT_SET", "Chưa có mã ứng dụng Remote Play: dán Client ID và Client Secret vào dòng \"Mã ứng dụng PSN\" rồi bấm Lưu.");
 }

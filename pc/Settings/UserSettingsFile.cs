@@ -24,6 +24,15 @@ public sealed class UserSettingsFile
   /// <summary>The PSN account ID used for pairing, saved when pairing succeeds (null: use appsettings.json).</summary>
   public string? PsnAccountId { get; set; }
 
+  /// <summary>
+  /// OAuth client id of the PS Remote Play app, pasted once in the pairing panel (null: only the PSN_CLIENT_ID
+  /// environment variable is used). It is Sony's app code, not the player's credential.
+  /// </summary>
+  public string? PsnClientId { get; set; }
+
+  /// <summary>OAuth client secret that goes with <see cref="PsnClientId"/>, pasted once in the pairing panel.</summary>
+  public string? PsnClientSecret { get; set; }
+
   /// <summary>How the TV draws the subtitle, or null for the defaults.</summary>
   public TvStyle? TvStyle { get; set; }
 }

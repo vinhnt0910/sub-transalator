@@ -67,7 +67,10 @@ PS5 ──Remote Play──> chiaki-ng window on the PC
    ```
    Open a new window / restart the app after `setx`.
 
-   Optional, for the "Đăng nhập PSN" button in the pairing window (reads the PSN Account-ID from a PSN sign-in):
+   Optional, for the "Đăng nhập PSN" button in the pairing window (reads the PSN Account-ID from a PSN sign-in): paste
+   the Client ID and Client Secret once in the "Mã ứng dụng PSN" row of the "Kết nối" tab (saved in
+   `%LOCALAPPDATA%\Ps5SubTranslator\user-settings.json`; the row shows only while they are missing), or set them as
+   environment variables, which win over the saved values:
    ```powershell
    setx PSN_CLIENT_ID "<Remote Play client id>"
    setx PSN_CLIENT_SECRET "<Remote Play client secret>"
