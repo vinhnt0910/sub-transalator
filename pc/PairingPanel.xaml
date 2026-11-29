@@ -25,6 +25,7 @@
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
     <!-- 1. PS5 address (Remote Play on) -->
@@ -41,19 +42,28 @@
       <Button x:Name="ReadIdButton" Padding="12,5" FontSize="12.5" DockPanel.Dock="Right" Content="Lấy ID" Click="OnReadAccountId" Margin="6,0,0,0" />
       <TextBox x:Name="RedirectBox" Margin="6,0,0,0" ToolTip="Dán địa chỉ trang sau khi đăng nhập PSN (https://remoteplay.dl.playstation.net/...)" />
     </DockPanel>
-    <TextBlock Grid.Row="2" Grid.Column="1" x:Name="AccountResultText" Foreground="{DynamicResource MutedBrush}" FontSize="12"
+    <!-- Remote Play app code (client id + secret) for "Lấy ID": pasted once, shown only while it is missing -->
+    <TextBlock Grid.Row="2" x:Name="AppCodeLabel" Text="MÃ ỨNG DỤNG PSN" Style="{StaticResource Field}" Margin="0,8,10,0"
+               Visibility="Collapsed"
+               ToolTip="Client ID và Client Secret của ứng dụng PS Remote Play (công khai trong mã nguồn chiaki-ng). Chỉ cần dán một lần; app dùng nó để đổi link đăng nhập thành Account-ID." />
+    <DockPanel Grid.Row="2" Grid.Column="1" x:Name="AppCodeRow" Margin="0,8,0,0" Visibility="Collapsed">
+      <TextBox x:Name="ClientIdBox" Width="170" DockPanel.Dock="Left" ToolTip="Client ID" />
+      <Button x:Name="SaveAppCodeButton" Padding="12,5" FontSize="12.5" DockPanel.Dock="Right" Content="Lưu" Click="OnSaveAppCode" Margin="6,0,0,0" />
+      <TextBox x:Name="ClientSecretBox" Margin="8,0,0,0" ToolTip="Client Secret" />
+    </DockPanel>
+    <TextBlock Grid.Row="3" Grid.Column="1" x:Name="AccountResultText" Foreground="{DynamicResource MutedBrush}" FontSize="12"
                TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
 
     <!-- 3. PIN from the PS5 -->
-    <TextBlock Grid.Row="3" Text="3 · MÃ PIN" Style="{StaticResource Field}" Margin="0,8,10,0"
+    <TextBlock Grid.Row="4" Text="3 · MÃ PIN" Style="{StaticResource Field}" Margin="0,8,10,0"
                ToolTip="Trên PS5: Cài đặt → Hệ thống → Chơi từ xa → Liên kết thiết bị. Nhập ngay mã 8 số (hết hạn sau vài phút)." />
-    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
+    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
       <TextBox x:Name="PinBox" Width="120" MaxLength="8" FontFamily="Consolas" FontSize="15" HorizontalContentAlignment="Center" />
       <Button x:Name="PairButton" Padding="12,5" FontSize="12.5" Content="Ghép nối" Click="OnPair" Margin="8,0,0,0" />
       <TextBlock Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0"
                  Text="PS5: Cài đặt → Hệ thống → Chơi từ xa → Liên kết thiết bị" />
     </StackPanel>
-    <TextBlock Grid.Row="4" Grid.Column="1" x:Name="ResultText" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12.5"
+    <TextBlock Grid.Row="5" Grid.Column="1" x:Name="ResultText" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12.5"
                Foreground="{DynamicResource HighlightBrush}" />
   </Grid>
 </UserControl>

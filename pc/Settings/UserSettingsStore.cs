@@ -80,6 +80,23 @@ public sealed class UserSettingsStore
     }
   }
 
+  /// <summary>OAuth client id of the PS Remote Play app pasted in the app, or null when never saved.</summary>
+  public string? PsnClientId { get; private set; }
+
+  /// <summary>OAuth client secret of the PS Remote Play app pasted in the app, or null when never saved.</summary>
+  public string? PsnClientSecret { get; private set; }
+
+  /// <summary>Saves the PS Remote Play app code used to read the PSN Account-ID after signing in.</summary>
+  public void SavePsnAppCode(string clientId, string clientSecret)
+  {
+    lock (_gate)
+    {
+      PsnClientId = clientId.Trim();
+      PsnClientSecret = clientSecret.Trim();
+      Save();
+    }
+  }
+
   /// <summary>How the TV draws the subtitle (size, colours, box, weight).</summary>
   public TvStyle TvStyle { get; private set; } = new();
 
@@ -152,6 +169,8 @@ public sealed class UserSettingsStore
       TvHost = saved?.TvHost ?? string.Empty;
       Ps5Host = saved?.Ps5Host;
       PsnAccountId = saved?.PsnAccountId;
+      PsnClientId = saved?.PsnClientId;
+      PsnClientSecret = saved?.PsnClientSecret;
       if (saved?.TvStyle is not null)
       {
         TvStyle = saved.TvStyle;
@@ -184,6 +203,8 @@ public sealed class UserSettingsStore
       TvHost = TvHost,
       Ps5Host = Ps5Host,
       PsnAccountId = PsnAccountId,
+      PsnClientId = PsnClientId,
+      PsnClientSecret = PsnClientSecret,
     };
     File.WriteAllText(_filePath, JsonSerializer.Serialize(file, _jsonOptions));
   }
