@@ -222,6 +222,17 @@ public sealed class SubtitlePipeline
       return "Đang dịch phụ đề";
     }
 
+    // Button prompts, quick item names and PS5 notifications inside the region are not dialogue: they count as an
+    // empty frame, so they are never translated and the shown line still clears.
+    var withoutInterface = text.Length == 0
+      ? text
+      : InterfaceText.Strip(text, _translation.Profile.IgnoreTexts, _translation.IsKnownLine);
+    if (withoutInterface.Length == 0 && text.Length > 0)
+    {
+      Record(frame, text, isFresh, "interface");
+    }
+
+    text = withoutInterface;
     if (text.Length == 0)
     {
       _candidateText = string.Empty;

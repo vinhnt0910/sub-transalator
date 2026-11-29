@@ -34,6 +34,12 @@ OCR and AI). This guide uses it as the reference for every new English game (Sek
   `thresholdtest` tool) and set the lowest value that reads cleanly and makes nothing worse:
   `Setting: WhiteThreshold = 130`. Default 175 suits white text; Hogwarts Legacy uses 130.
 - **HUD words in lines** ("Craftable", "XP"): note them; the profile's OCR rule tells the AI to drop them.
+- **Button prompts, quick items and stats inside the subtitle region** (`line` rows such as "Touch Remnant",
+  "PickUpltem", "Attack Power... Skill Point 372"): list them in the profile, a few per line,
+  `Setting: IgnoreText = Touch Remnant | Pick Up Item | Healing Gourd`. The app then drops them, glued or misread
+  ("TouchRemnan") or half faded ("mnant"), and never sends them to the AI. Use multi-word prompts and item names,
+  never common words ("Close", "Rest"): a read that is exactly a line of the game's text is always kept. PS5
+  notifications (Vietnamese letters or "PS5") are dropped in every game.
 
 Reference numbers (Hogwarts Legacy, 124 frames): at 175 most spell lines were fragments; at 130 every spell line
 read correctly, 45 more frames were read, and no read got worse.
@@ -51,6 +57,7 @@ translated, even inside a sentence.
 
 Setting: RequireSpeaker = <true if every dialogue line starts with "Name:", else false>
 Setting: WhiteThreshold = <only when the default 175 loses text; see the guide>
+Setting: IgnoreText = <button prompts / quick items read in the subtitle region, separated by |>
 
 THE PLAYER
 <Fixed hero (name, gender, voice) or a player-made hero: then "never guess the gender; address the player as ...".>

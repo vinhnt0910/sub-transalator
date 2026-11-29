@@ -43,6 +43,7 @@ public sealed partial class GameProfile
   private volatile IReadOnlyList<string> _people = [];
   private bool? _requireSpeaker;
   private int? _whiteThreshold;
+  private volatile IReadOnlyList<string> _ignoreTexts = [];
   private double? _subtitleRowHeight;
   private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _fullLabels = new(StringComparer.OrdinalIgnoreCase);
 
@@ -156,6 +157,7 @@ public sealed partial class GameProfile
       _requireSpeaker = null;
       _whiteThreshold = null;
       _subtitleRowHeight = null;
+      _ignoreTexts = [];
       _characters = [];
       _pairs = new Dictionary<(string, string), string>();
       _people = [];
@@ -175,7 +177,12 @@ public sealed partial class GameProfile
     _requireSpeaker = setting.Success ? bool.Parse(setting.Groups["value"].Value.ToLowerInvariant()) : null;
     var threshold = WhiteThresholdSetting().Match(withSettings);
     _whiteThreshold = threshold.Success ? int.Parse(threshold.Groups["value"].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
-    var core = WhiteThresholdSetting().Replace(RequireSpeakerSetting().Replace(withSettings, string.Empty), string.Empty).Trim();   // app settings are not for the AI
+    _ignoreTexts = IgnoreTextSetting().Matches(withSettings)
+      .SelectMany(m => m.Groups["value"].Value.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+      .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    var core = IgnoreTextSetting().Replace(
+      WhiteThresholdSetting().Replace(RequireSpeakerSetting().Replace(withSettings, string.Empty), string.Empty),
+      string.Empty).Trim();   // app settings are not for the AI
     var text = core;
     _current = name!;
     _characters = characters;
@@ -356,6 +363,12 @@ public sealed partial class GameProfile
   public int? WhiteThreshold => _whiteThreshold;
 
   /// <summary>
+  /// This game's interface text that shows inside the subtitle region (button prompts, quick item names, stats), from
+  /// "Setting: IgnoreText = Touch Remnant | Pick Up Item" lines: it is never translated or shown on the TV.
+  /// </summary>
+  public IReadOnlyList<string> IgnoreTexts => _ignoreTexts;
+
+  /// <summary>
   /// Height of one row of this game's own subtitle, as a fraction of the screen height ("Setting: SubtitleRowHeight =
   /// 0.0312"), measured on the first subtitles read and saved here: the TV's "size after the game's text" uses it as
   /// 100 %. Null until measured.
@@ -391,6 +404,9 @@ public sealed partial class GameProfile
 
   [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*WhiteThreshold\s*=\s*(?<value>\d{1,3})\s*$")]
   private static partial System.Text.RegularExpressions.Regex WhiteThresholdSetting();
+
+  [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*IgnoreText\s*=\s*(?<value>.+?)\s*$")]
+  private static partial System.Text.RegularExpressions.Regex IgnoreTextSetting();
 
   [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*RequireSpeaker\s*=\s*(?<value>true|false)\s*$")]
   private static partial System.Text.RegularExpressions.Regex RequireSpeakerSetting();

@@ -1,0 +1,261 @@
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Ps5SubTranslator.Ocr;
+
+/// <summary>
+/// Removes game interface text that shows inside the subtitle region (button prompts such as "Touch Remnant", quick
+/// item names, a stats panel) and PS5 system notifications, so they are neither translated nor shown on the TV. The
+/// game's prompts come from its profile ("Setting: IgnoreText = Touch Remnant | Pick Up Item"); OCR often glues or
+/// garbles them ("TouchRemnan", "PickUpltem"), so they are found letter by letter, allowing a few wrong letters.
+/// </summary>
+public static partial class InterfaceText
+{
+  private const int MinPhraseLetters = 4;
+  private const double MinPhraseSimilarity = 0.8;    // "touchremnan" for "touchremnant"
+  private const int LengthSlack = 2;                 // a match may have this many letters more or fewer
+  private const int MinWordLetters = 3;
+  private const int MinWordsLeft = 2;                // what is left after removing prompts must still be a sentence
+  private const int MinPieceLetters = 5;             // "isee" (I see) or "emma" fit inside too many prompts
+  private const int PieceLettersPerError = 4;        // a prompt piece may have one wrong letter in four
+
+  /// <summary>
+  /// <paramref name="text"/> without the interface phrases in it; empty when it is only interface text, or a PS5
+  /// system notification (Vietnamese letters or "PS5" in an English game). A read that
+  /// <paramref name="isKnownLine"/> recognises as the game's own text ("Enhance Attack Power") is kept whole, unless
+  /// it is just one prompt.
+  /// </summary>
+  public static string Strip(string text, IReadOnlyList<string> phrases, Func<string, bool> isKnownLine)
+  {
+    if (IsSystemNotice(text))
+    {
+      return string.Empty;
+    }
+
+    if (phrases.Count == 0)
+    {
+      return text;
+    }
+
+    var (compact, positions) = Compact(text);
+    if (IsWholePhrase(compact, phrases))
+    {
+      return string.Empty;   // a prompt ("TouchRemnan"), even when the game's text holds it too
+    }
+
+    if (isKnownLine(text))
+    {
+      return text;           // "Sculptor?" or "I see." is dialogue, though it fits inside a prompt
+    }
+
+    if (IsPhrasePiece(compact, phrases))
+    {
+      return string.Empty;   // a prompt read half faded in or out: "Touch", "mnant", "'s Idol"
+    }
+
+    var removed = new bool[compact.Length];
+    var anyRemoved = false;
+    foreach (var phrase in phrases)
+    {
+      var target = Compact(phrase).Letters;
+      if (target.Length < MinPhraseLetters)
+      {
+        continue;
+      }
+
+      var start = 0;
+      while (FindNear(compact, target, start, removed) is { } match)
+      {
+        // Only whole words go ("TouchRemnant" glued is fine, "Selec|t next" is not).
+        if (StartsWord(text, positions[match.Start]) && EndsWord(text, positions[match.Start + match.Length - 1]))
+        {
+          Array.Fill(removed, true, match.Start, match.Length);
+          anyRemoved = true;
+        }
+
+        start = match.Start + 1;
+      }
+    }
+
+    if (!anyRemoved)
+    {
+      return text;
+    }
+
+    var kept = new StringBuilder(text.Length);
+    var drop = new bool[text.Length];
+    for (var i = 0; i < compact.Length; i++)
+    {
+      if (removed[i])
+      {
+        drop[positions[i]] = true;
+      }
+    }
+
+    for (var i = 0; i < text.Length; i++)
+    {
+      kept.Append(drop[i] ? ' ' : text[i]);
+    }
+
+    var rest = Spaces().Replace(kept.ToString(), " ").Trim(' ', ':', '-', '|', '.');
+    var words = WordPattern().Matches(rest).Count(m => m.Value.Count(char.IsLetter) >= MinWordLetters);
+    return words >= MinWordsLeft ? rest : string.Empty;
+  }
+
+  /// <summary>
+  /// A PS5 notification read through the subtitle region: the console speaks the player's language, so Vietnamese
+  /// letters (or the word "PS5") in an English game's subtitle mean it is not the game talking.
+  /// </summary>
+  public static bool IsSystemNotice(string text) => VietnameseLetter().IsMatch(text) || ConsoleName().IsMatch(text);
+
+  /// <summary>True when the letter at <paramref name="index"/> opens a word (or a capital starts a glued one).</summary>
+  private static bool StartsWord(string text, int index) =>
+    index == 0 || !char.IsLetterOrDigit(text[index - 1]) || char.IsUpper(text[index]) || char.IsDigit(text[index - 1]);
+
+  /// <summary>True when the letter at <paramref name="index"/> closes a word (a capital or digit may follow glued).</summary>
+  private static bool EndsWord(string text, int index) =>
+    index == text.Length - 1 || !char.IsLetterOrDigit(text[index + 1]) || char.IsUpper(text[index + 1])
+    || char.IsDigit(text[index + 1]);
+
+  /// <summary>
+  /// The first stretch of <paramref name="compact"/> from <paramref name="start"/> that is close to
+  /// <paramref name="target"/> (at least <see cref="MinPhraseSimilarity"/>) and not removed yet.
+  /// </summary>
+  private static (int Start, int Length)? FindNear(string compact, string target, int start, bool[] removed)
+  {
+    var exact = compact.IndexOf(target, start, StringComparison.Ordinal);
+    if (exact >= 0 && !removed.AsSpan(exact, target.Length).Contains(true))
+    {
+      return (exact, target.Length);
+    }
+
+    var maxDistance = (int)Math.Floor(target.Length * (1 - MinPhraseSimilarity));
+    for (var from = start; from + target.Length - LengthSlack <= compact.Length; from++)
+    {
+      if (removed[from])
+      {
+        continue;
+      }
+
+      (int Start, int Length, int Distance)? best = null;
+      for (var length = target.Length - LengthSlack; length <= target.Length + LengthSlack; length++)
+      {
+        if (length <= 0 || from + length > compact.Length || removed.AsSpan(from, length).Contains(true))
+        {
+          continue;
+        }
+
+        var distance = Distance(compact.AsSpan(from, length), target);
+        if (distance <= maxDistance && (best is null || distance < best.Value.Distance))
+        {
+          best = (from, length, distance);
+        }
+      }
+
+      if (best is { } found)
+      {
+        return (found.Start, found.Length);
+      }
+    }
+
+    return null;
+  }
+
+  /// <summary>True when the whole read is one interface phrase, allowing a few wrong letters.</summary>
+  private static bool IsWholePhrase(string compact, IReadOnlyList<string> phrases) =>
+    phrases.Select(p => Compact(p).Letters).Any(p => p.Length >= MinPhraseLetters
+      && Math.Abs(p.Length - compact.Length) <= LengthSlack
+      && Distance(compact.AsSpan(), p) <= (int)Math.Floor(p.Length * (1 - MinPhraseSimilarity)));
+
+  /// <summary>
+  /// True when the whole read is a piece of one interface phrase, allowing a wrong letter in every
+  /// <see cref="PieceLettersPerError"/> ("ouchreman" inside "touchremnant").
+  /// </summary>
+  private static bool IsPhrasePiece(string compact, IReadOnlyList<string> phrases)
+  {
+    if (compact.Length < MinPieceLetters)
+    {
+      return false;
+    }
+
+    var allowed = Math.Max(1, compact.Length / PieceLettersPerError);
+    return phrases.Select(p => Compact(p).Letters)
+      .Any(p => p.Length >= compact.Length - allowed && DistanceToPiece(compact, p) <= allowed);
+  }
+
+  /// <summary>Smallest edit distance between <paramref name="read"/> and any stretch of <paramref name="phrase"/>.</summary>
+  private static int DistanceToPiece(string read, string phrase)
+  {
+    // Sellers' variant of Levenshtein: the match may start and end anywhere in the phrase at no cost.
+    var previous = new int[phrase.Length + 1];
+    var current = new int[phrase.Length + 1];
+    for (var i = 1; i <= read.Length; i++)
+    {
+      current[0] = i;
+      for (var j = 1; j <= phrase.Length; j++)
+      {
+        var cost = read[i - 1] == phrase[j - 1] ? 0 : 1;
+        current[j] = Math.Min(Math.Min(previous[j] + 1, current[j - 1] + 1), previous[j - 1] + cost);
+      }
+
+      (previous, current) = (current, previous);
+    }
+
+    return previous.Min();
+  }
+
+  /// <summary>Lower-case letters and digits of <paramref name="text"/>, with the index of each in the original.</summary>
+  private static (string Letters, List<int> Positions) Compact(string text)
+  {
+    var letters = new StringBuilder(text.Length);
+    var positions = new List<int>(text.Length);
+    for (var i = 0; i < text.Length; i++)
+    {
+      if (char.IsLetterOrDigit(text[i]))
+      {
+        letters.Append(char.ToLowerInvariant(text[i]));
+        positions.Add(i);
+      }
+    }
+
+    return (letters.ToString(), positions);
+  }
+
+  /// <summary>Levenshtein distance.</summary>
+  private static int Distance(ReadOnlySpan<char> a, string b)
+  {
+    var previous = new int[b.Length + 1];
+    var current = new int[b.Length + 1];
+    for (var j = 0; j <= b.Length; j++)
+    {
+      previous[j] = j;
+    }
+
+    for (var i = 1; i <= a.Length; i++)
+    {
+      current[0] = i;
+      for (var j = 1; j <= b.Length; j++)
+      {
+        var cost = a[i - 1] == b[j - 1] ? 0 : 1;
+        current[j] = Math.Min(Math.Min(previous[j] + 1, current[j - 1] + 1), previous[j - 1] + cost);
+      }
+
+      (previous, current) = (current, previous);
+    }
+
+    return previous[b.Length];
+  }
+
+  // Letters only Vietnamese uses. Acute accents (á é í ó ú) are left out: English game names have them ("Mímir").
+  [GeneratedRegex(@"[ăâđêôơưĂÂĐÊÔƠƯàèìòùãẽĩõũạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]")]
+  private static partial Regex VietnameseLetter();
+
+  [GeneratedRegex(@"(?i)\bPS5\b")]
+  private static partial Regex ConsoleName();
+
+  [GeneratedRegex(@"\s{2,}")]
+  private static partial Regex Spaces();
+
+  [GeneratedRegex(@"[\p{L}\p{N}']+")]
+  private static partial Regex WordPattern();
+}

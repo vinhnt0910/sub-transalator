@@ -98,6 +98,12 @@ public sealed class TranslationService
   /// <summary>Selected game profile (names, pronoun pairs, per-game settings).</summary>
   public GameProfile Profile => _profile;
 
+  /// <summary>
+  /// True when <paramref name="english"/> is exactly a stored line (the game's own text, or one translated before),
+  /// so it is real game text even when it holds an interface phrase ("Enhance Attack Power").
+  /// </summary>
+  public bool IsKnownLine(string english) => _cache.Contains(english);
+
   /// <summary>Cost and timing meter of this run.</summary>
   public UsageMeter Usage => _usage;
 

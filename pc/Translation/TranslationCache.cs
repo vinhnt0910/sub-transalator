@@ -34,6 +34,10 @@ public sealed class TranslationCache
   private const double MaxDamagedGrowth = 3.0;      // the cached line has at most this many times the read's words
   private const int MaxDamagedCandidates = 20;
   private const int MaxDamagedWordFrequency = 3000; // words in more lines than this ("the", "you") do not pick candidates
+  private const int MinClippedWords = 2;            // "our name" (your name?) still has a full word to check
+  private const int MinClippedTailLength = 8;       // "ell" or "hat" fit too many lines
+  private const int MaxClippedLetters = 3;          // "da" of "damn", "w" of "who"
+  private const int MaxClippedLettersAcrossWords = 2; // "i v" of "i ve found one"
 
   // Swapped as a whole when another profile is selected; a lookup racing the swap simply misses.
   private volatile ConcurrentDictionary<string, string> _entries = new();
@@ -99,7 +103,63 @@ public sealed class TranslationCache
       return whole;
     }
 
-    return TryGetNear(key, out found) || TryGetDamaged(english, key, out found) ? found : string.Empty;
+    return TryGetClippedStart(key, out found) || TryGetNear(key, out found) || TryGetDamaged(english, key, out found)
+      ? found
+      : string.Empty;
+  }
+
+  /// <summary>
+  /// A known line whose first letters OCR lost or misread while it faded in ("ho are you" for "Who are you?", "mn,
+  /// still alive" for "Damn, still alive.", "lou don't have..." for "You don't have..."): the read, or the read without
+  /// its first letter, is the end of exactly one cached line that has at most <see cref="MaxClippedLetters"/> more
+  /// letters in front. Short reads are left alone, as their end fits too many lines.
+  /// </summary>
+  private bool TryGetClippedStart(string key, out string vietnamese)
+  {
+    vietnamese = string.Empty;
+    var words = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    if (words.Length < MinClippedWords)
+    {
+      return false;
+    }
+
+    // The rarest indexed word after the first (the first one is the damaged one) picks the candidates.
+    var anchor = words.Skip(1).Where(w => w.Length >= MinIndexedWordLength && _wordIndex.ContainsKey(w))
+      .OrderBy(w => _wordIndex[w].Count).FirstOrDefault();
+    if (anchor is null || !_wordIndex.TryGetValue(anchor, out var candidates))
+    {
+      return false;
+    }
+
+    foreach (var tail in new[] { key, key.Length > 1 && key[1] != ' ' ? key[1..] : string.Empty })
+    {
+      if (tail.Length < MinClippedTailLength)
+      {
+        continue;
+      }
+
+      var found = candidates.Keys.Where(c => c.Length > tail.Length && c.EndsWith(tail, StringComparison.Ordinal)
+          && IsClippedPrefix(c[..^tail.Length]))
+        .Select(c => _entries.TryGetValue(c, out var v) ? v : string.Empty)
+        .Where(v => v.Length > 0).Distinct().Take(2).ToList();
+      if (found.Count == 1)
+      {
+        vietnamese = found[0];
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /// <summary>
+  /// What OCR may lose in front of a line: one to <see cref="MaxClippedLetters"/> letters of the first word, or a
+  /// tiny first word with them ("i v" of "i ve found one"), never a whole real word.
+  /// </summary>
+  private static bool IsClippedPrefix(string prefix)
+  {
+    var letters = prefix.Count(char.IsLetterOrDigit);
+    return letters >= 1 && (prefix.Contains(' ') ? letters <= MaxClippedLettersAcrossWords : letters <= MaxClippedLetters);
   }
 
   /// <summary>
@@ -182,6 +242,9 @@ public sealed class TranslationCache
 
     return previous[b.Length];
   }
+
+  /// <summary>True when <paramref name="english"/> has an entry of its own (exact key, no near match).</summary>
+  public bool Contains(string english) => _entries.ContainsKey(SubtitleText.CacheKey(english));
 
   /// <summary>Stores a translation.</summary>
   public void Set(string english, string vietnamese)
