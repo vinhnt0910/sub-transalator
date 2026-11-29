@@ -1,7 +1,7 @@
-# chiaki-ng (vendored)
+# tmremoteplay: vendored chiaki-ng
 
-This folder is a trimmed copy of chiaki-ng, kept in this repo so the bridge builds on any PC without fetching it.
-It is built into `chiaki.dll`, which `ps5bridge.exe` loads (see `../CMakeLists.txt`).
+This folder is a trimmed copy of chiaki-ng (only the folder is renamed), kept in this repo so the bridge builds on any PC without fetching it.
+It is built into `tmremoteplay.dll`, which `ps5bridge.exe` loads (see `../CMakeLists.txt`).
 
 | | |
 |---|---|
@@ -14,10 +14,10 @@ It is built into `chiaki.dll`, which `ps5bridge.exe` loads (see `../CMakeLists.t
 
 Removed from the copy (not built for the bridge): `.builds`, `.github`, `android`, `assets`, `docs`, `gui`,
 `scripts`, `switch`, `test`, and the empty submodules `third-party/curl` (system curl is used) and
-`third-party/cpp-steam-tools`. No chiaki-ng file is modified.
+`third-party/cpp-steam-tools`. No chiaki-ng file is modified; its copyright notices and license stay as they are.
 
 ## Updating from upstream
 
-`../update-chiaki.ps1 -Commit <sha>` clones chiaki-ng at that commit (with the three submodules above), trims it the
+`../update-tmremoteplay.ps1 -Commit <sha>` clones chiaki-ng at that commit (with the three submodules above), trims it the
 same way and replaces this folder. Review the diff, rebuild with `../build-bridge.sh`, test pairing and streaming,
 then update the commits in this file.

@@ -6,7 +6,7 @@ Translates PS5 game subtitles and menus to Vietnamese and draws them over the ga
 |---|---|---|
 | `pc/` | Windows app (WPF, .NET 10): PS5 picture, OCR, AI translation, phone remote, TV deploy | `dotnet build pc/Ps5SubTranslator.csproj` |
 | `tv/` | Android TV overlay app (Java, no Gradle) | `powershell -File tv/build.ps1` |
-| `bridge/` | `ps5bridge.exe` + `chiaki.dll`: PS5 Remote Play client on chiaki-ng (vendored in `bridge/chiaki-ng`, see its `VENDORED.md`) | `bridge/build-bridge.sh` in MSYS2 UCRT64 |
+| `bridge/` | `ps5bridge.exe` + `tmremoteplay.dll`: PS5 Remote Play client on chiaki-ng (vendored in `bridge/tmremoteplay`, see its `VENDORED.md`) | `bridge/build-bridge.sh` in MSYS2 UCRT64 |
 
 ## Build output
 
@@ -14,7 +14,7 @@ Sources live here; everything built goes to the F: drive:
 
 - `F:\Builds\ps5-subtitle\pc` – PC app bin/obj (`pc/Directory.Build.props`)
 - `F:\Builds\ps5-subtitle\tv` – TV APK (`tv/build.ps1 -BuildRoot ...`)
-- `F:\Builds\ps5-subtitle\bridge` – bridge build and `bin\` (`ps5bridge.exe`, `chiaki.dll` and the DLLs they need; `BUILD_ROOT=...`)
+- `F:\Builds\ps5-subtitle\bridge` – bridge build and `bin\` (`ps5bridge.exe`, `tmremoteplay.dll` and the DLLs they need; `BUILD_ROOT=...`)
 - `F:\Releases\PS5-Subtitle-<version>[.zip]` – release packages (`pc/tools/make-release.ps1 -Version x.y`)
 
 ## Release

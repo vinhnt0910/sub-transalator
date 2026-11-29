@@ -33,9 +33,9 @@ Copy-Item $TvApk "$app\tv\PS5-Subtitle-TV.apk"
 Copy-Item "$env:LOCALAPPDATA\Ps5SubTranslator\profiles\default.md" "$app\profiles\default.md"
 
 # 3. Licenses, and the bridge source (chiaki-ng is AGPL v3).
-Copy-Item "$BridgeSource\chiaki-ng\COPYING" "$app\licenses\chiaki-ng-COPYING.txt"
+Copy-Item "$BridgeSource\tmremoteplay\COPYING" "$app\licenses\tmremoteplay-COPYING.txt"
 New-Item -ItemType Directory -Force "$app\licenses\ps5bridge-source" | Out-Null
-Copy-Item "$BridgeSource\src", "$BridgeSource\CMakeLists.txt", "$BridgeSource\build-bridge.sh", "$BridgeSource\build-libchiaki.sh" `
+Copy-Item "$BridgeSource\src", "$BridgeSource\CMakeLists.txt", "$BridgeSource\build-bridge.sh" `
     "$app\licenses\ps5bridge-source\" -Recurse
 Get-ChildItem $TvFontLicenses | Copy-Item -Destination "$app\licenses\"
 if (Test-Path "$PlatformTools\NOTICE.txt") { Copy-Item "$PlatformTools\NOTICE.txt" "$app\licenses\adb-NOTICE.txt" }
