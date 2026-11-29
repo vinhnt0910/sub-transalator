@@ -169,20 +169,19 @@ public sealed partial class GameProfile
 
     // The measured subtitle size is appended at the end of the file (it may land after the character notes): read it
     // from the whole text and keep it out of what the AI sees.
+    // Interface text learned while playing is appended the same way.
     var raw = ReadText(path);
     var row = SubtitleRowSetting().Match(raw);
     _subtitleRowHeight = row.Success ? double.Parse(row.Groups["value"].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
-    var (withSettings, characters) = SplitCharacters(SubtitleRowSetting().Replace(raw, string.Empty));
+    _ignoreTexts = IgnoreTextSetting().Matches(raw)
+      .SelectMany(m => m.Groups["value"].Value.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+      .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    var (withSettings, characters) = SplitCharacters(IgnoreTextSetting().Replace(SubtitleRowSetting().Replace(raw, string.Empty), string.Empty));
     var setting = RequireSpeakerSetting().Match(withSettings);
     _requireSpeaker = setting.Success ? bool.Parse(setting.Groups["value"].Value.ToLowerInvariant()) : null;
     var threshold = WhiteThresholdSetting().Match(withSettings);
     _whiteThreshold = threshold.Success ? int.Parse(threshold.Groups["value"].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
-    _ignoreTexts = IgnoreTextSetting().Matches(withSettings)
-      .SelectMany(m => m.Groups["value"].Value.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-      .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    var core = IgnoreTextSetting().Replace(
-      WhiteThresholdSetting().Replace(RequireSpeakerSetting().Replace(withSettings, string.Empty), string.Empty),
-      string.Empty).Trim();   // app settings are not for the AI
+    var core = WhiteThresholdSetting().Replace(RequireSpeakerSetting().Replace(withSettings, string.Empty), string.Empty).Trim();   // app settings are not for the AI
     var text = core;
     _current = name!;
     _characters = characters;
@@ -369,6 +368,40 @@ public sealed partial class GameProfile
   public IReadOnlyList<string> IgnoreTexts => _ignoreTexts;
 
   /// <summary>
+  /// Adds interface text learned while playing (a prompt read again and again) to this game's list, and to the profile
+  /// file so later sessions skip it too. Without a game profile it is only kept until the app closes. The player can
+  /// delete a wrong line from the profile.
+  /// </summary>
+  public void AddIgnoreText(string phrase)
+  {
+    var text = phrase.Trim();
+    if (text.Length == 0 || _ignoreTexts.Contains(text, StringComparer.OrdinalIgnoreCase))
+    {
+      return;
+    }
+
+    _ignoreTexts = [.. _ignoreTexts, text];
+    var path = CurrentPath;
+    if (path.Length == 0 || !File.Exists(path))
+    {
+      return;
+    }
+
+    File.WriteAllText(path, File.ReadAllText(path).TrimEnd() + $"\r\nSetting: IgnoreText = {text}\r\n");
+    _logger.LogInformation("Learned interface text {Text} in {Path}", text, path);
+  }
+
+  /// <summary>True when every word of <paramref name="text"/> belongs to a character name of this profile ("Lord Kuro").</summary>
+  public bool IsCharacterName(string text)
+  {
+    var nameWords = _people.Concat(_characters.SelectMany(c => c.Names))
+      .SelectMany(n => Ocr.SubtitleText.CacheKey(RemoveAccents(n)).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+      .ToHashSet();
+    var words = Ocr.SubtitleText.CacheKey(RemoveAccents(text)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    return words.Length > 0 && words.All(nameWords.Contains);
+  }
+
+  /// <summary>
   /// Height of one row of this game's own subtitle, as a fraction of the screen height ("Setting: SubtitleRowHeight =
   /// 0.0312"), measured on the first subtitles read and saved here: the TV's "size after the game's text" uses it as
   /// 100 %. Null until measured.
@@ -405,7 +438,7 @@ public sealed partial class GameProfile
   [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*WhiteThreshold\s*=\s*(?<value>\d{1,3})\s*$")]
   private static partial System.Text.RegularExpressions.Regex WhiteThresholdSetting();
 
-  [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*IgnoreText\s*=\s*(?<value>.+?)\s*$")]
+  [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*IgnoreText\s*=\s*(?<value>.+?)\s*$\r?\n?")]
   private static partial System.Text.RegularExpressions.Regex IgnoreTextSetting();
 
   [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*RequireSpeaker\s*=\s*(?<value>true|false)\s*$")]

@@ -5,9 +5,11 @@ namespace Ps5SubTranslator.Ocr;
 
 /// <summary>
 /// Removes game interface text that shows inside the subtitle region (button prompts such as "Touch Remnant", quick
-/// item names, a stats panel) and PS5 system notifications, so they are neither translated nor shown on the TV. The
-/// game's prompts come from its profile ("Setting: IgnoreText = Touch Remnant | Pick Up Item"); OCR often glues or
-/// garbles them ("TouchRemnan", "PickUpltem"), so they are found letter by letter, allowing a few wrong letters.
+/// item names, a stats panel) and PS5 system notifications, so they are neither translated nor shown on the TV. Every
+/// game gets the PS5 messages and the stats-panel check; its own prompts come from its profile ("Setting: IgnoreText =
+/// Touch Remnant | Pick Up Item", written by hand or learned by <see cref="Translation.InterfaceLearner"/>). OCR often
+/// glues or garbles them ("TouchRemnan", "PickUpltem"), so they are found letter by letter, allowing a few wrong
+/// letters.
 /// </summary>
 public static partial class InterfaceText
 {
@@ -18,6 +20,34 @@ public static partial class InterfaceText
   private const int MinWordsLeft = 2;                // what is left after removing prompts must still be a sentence
   private const int MinPieceLetters = 5;             // "isee" (I see) or "emma" fit inside too many prompts
   private const int PieceLettersPerError = 4;        // a prompt piece may have one wrong letter in four
+  private const int MinStatsNumbers = 2;             // "30%" and "372": two separate numbers
+  private const double MinStatsDigitShare = 0.15;    // of letters and digits; "Give me 100 sen" has far fewer
+
+  /// <summary>
+  /// PS5 system messages shown in English over every game (recording, screenshots, trophies). A game's own prompts
+  /// come from its profile; Vietnamese system messages are caught by <see cref="IsSystemNotice"/>.
+  /// </summary>
+  private static readonly string[] SystemPhrases =
+  [
+    "Stop Recording", "Start Recording", "Recording Started", "Recording Stopped", "Screenshot Saved",
+    "Saved Screenshot", "Video Clip Saved", "Saved Video Clip", "Trophy Unlocked", "You Earned a Trophy",
+    "Controller Battery Low", "Press the PS Button",
+  ];
+
+  /// <summary>
+  /// A stats or inventory panel read through the region: at least <see cref="MinStatsNumbers"/> numbers making up a
+  /// good part of the text, and no sentence ending. Dialogue that names a number ("Bring me 3 of them.") ends its
+  /// sentence and has few digits.
+  /// </summary>
+  public static bool IsStatsPanel(string text)
+  {
+    var trimmed = text.Trim();
+    var numbers = NumberPattern().Matches(trimmed).Count;
+    var digits = trimmed.Count(c => char.IsDigit(c) || c == '%');
+    var all = trimmed.Count(char.IsLetterOrDigit);
+    return numbers >= MinStatsNumbers && all > 0 && (double)digits / all >= MinStatsDigitShare
+      && !SentenceEnd().IsMatch(trimmed);
+  }
 
   /// <summary>
   /// <paramref name="text"/> without the interface phrases in it; empty when it is only interface text, or a PS5
@@ -25,18 +55,14 @@ public static partial class InterfaceText
   /// <paramref name="isKnownLine"/> recognises as the game's own text ("Enhance Attack Power") is kept whole, unless
   /// it is just one prompt.
   /// </summary>
-  public static string Strip(string text, IReadOnlyList<string> phrases, Func<string, bool> isKnownLine)
+  public static string Strip(string text, IReadOnlyList<string> gamePhrases, Func<string, bool> isKnownLine)
   {
     if (IsSystemNotice(text))
     {
       return string.Empty;
     }
 
-    if (phrases.Count == 0)
-    {
-      return text;
-    }
-
+    IReadOnlyList<string> phrases = [.. gamePhrases, .. SystemPhrases];
     var (compact, positions) = Compact(text);
     if (IsWholePhrase(compact, phrases))
     {
@@ -46,6 +72,11 @@ public static partial class InterfaceText
     if (isKnownLine(text))
     {
       return text;           // "Sculptor?" or "I see." is dialogue, though it fits inside a prompt
+    }
+
+    if (IsStatsPanel(text))
+    {
+      return string.Empty;   // "Unseen Aid 30% Attack Power 1 to next Skill Point 372"
     }
 
     if (IsPhrasePiece(compact, phrases))
@@ -250,6 +281,12 @@ public static partial class InterfaceText
   // Letters only Vietnamese uses. Acute accents (á é í ó ú) are left out: English game names have them ("Mímir").
   [GeneratedRegex(@"[ăâđêôơưĂÂĐÊÔƠƯàèìòùãẽĩõũạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]")]
   private static partial Regex VietnameseLetter();
+
+  [GeneratedRegex(@"\d+")]
+  private static partial Regex NumberPattern();
+
+  [GeneratedRegex(@"[.!?…""”]$")]
+  private static partial Regex SentenceEnd();
 
   [GeneratedRegex(@"(?i)\bPS5\b")]
   private static partial Regex ConsoleName();

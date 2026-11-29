@@ -20,6 +20,7 @@ public sealed class SubtitlePipeline
   private readonly IFrameSource _capture;
   private readonly WindowsOcrReader _ocr;
   private readonly TranslationService _translation;
+  private readonly InterfaceLearner _interfaceLearner;
   private readonly SubtitleServer _server;
   private readonly UserSettingsStore _userSettings;
   private readonly TranslatorSettings _settings;
@@ -88,6 +89,7 @@ public sealed class SubtitlePipeline
     _capture = dependencies.Capture;
     _ocr = dependencies.Ocr;
     _translation = dependencies.Translation;
+    _interfaceLearner = new InterfaceLearner(_translation.Profile);
     _server = dependencies.Server;
     _userSettings = dependencies.UserSettings;
     _settings = options.Value;
@@ -314,6 +316,7 @@ public sealed class SubtitlePipeline
     // Confirmed: remember it before clearing the candidate, so a finished translation waiting in
     // WaitUntilConfirmed never sees "neither confirmed nor on screen" in between.
     Record(frame, text, isFresh, "confirmed");
+    _interfaceLearner.Observe(text);   // a prompt that keeps coming back is learned and skipped from then on
     _lastText = text;
     RememberLine(text, SplitContinuation(text).Part);
     if (_candidateRequested && _candidateText != text)
