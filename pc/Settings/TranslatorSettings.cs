@@ -141,7 +141,7 @@ public sealed class TranslatorSettings
   /// a dash): games fade lines in, and OCR then reads half a line first. Waiting this long lets the whole line arrive,
   /// so the TV does not show a short translation and then jump to the full one.
   /// </summary>
-  public int IncompleteStableMs { get; set; } = 650;
+  public int IncompleteStableMs { get; set; } = 500;
 
   /// <summary>Start translating a new line on its first read instead of after <see cref="StableMs"/> (~0.2 s sooner).</summary>
   public bool SpeculativeTranslate { get; set; } = true;

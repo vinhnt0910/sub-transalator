@@ -1,4 +1,4 @@
-PS5 Subtitle 1.0.1
+PS5 Subtitle 1.0.2
 ==================
 
 Translates PS5 game subtitles and menus to Vietnamese and shows them on an Android / Google TV over the game.
