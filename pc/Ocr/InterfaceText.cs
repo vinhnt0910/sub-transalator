@@ -12,7 +12,7 @@ namespace Ps5SubTranslator.Ocr;
 public static partial class InterfaceText
 {
   private const int MinPhraseLetters = 4;
-  private const double MinPhraseSimilarity = 0.8;    // "touchremnan" for "touchremnant"
+  private const int PhraseLettersPerError = 5;       // one wrong letter in five: "touchremnan" for "touchremnant"
   private const int LengthSlack = 2;                 // a match may have this many letters more or fewer
   private const int MinWordLetters = 3;
   private const int MinWordsLeft = 2;                // what is left after removing prompts must still be a sentence
@@ -119,7 +119,7 @@ public static partial class InterfaceText
 
   /// <summary>
   /// The first stretch of <paramref name="compact"/> from <paramref name="start"/> that is close to
-  /// <paramref name="target"/> (at least <see cref="MinPhraseSimilarity"/>) and not removed yet.
+  /// <paramref name="target"/> (one wrong letter per <see cref="PhraseLettersPerError"/>) and not removed yet.
   /// </summary>
   private static (int Start, int Length)? FindNear(string compact, string target, int start, bool[] removed)
   {
@@ -129,7 +129,7 @@ public static partial class InterfaceText
       return (exact, target.Length);
     }
 
-    var maxDistance = (int)Math.Floor(target.Length * (1 - MinPhraseSimilarity));
+    var maxDistance = target.Length / PhraseLettersPerError;
     for (var from = start; from + target.Length - LengthSlack <= compact.Length; from++)
     {
       if (removed[from])
@@ -137,8 +137,9 @@ public static partial class InterfaceText
         continue;
       }
 
+      // Longest first: on a tie the match runs to the end of the word ("skillpoir", not "skillpoi"), so it is removed.
       (int Start, int Length, int Distance)? best = null;
-      for (var length = target.Length - LengthSlack; length <= target.Length + LengthSlack; length++)
+      for (var length = target.Length + LengthSlack; length >= target.Length - LengthSlack; length--)
       {
         if (length <= 0 || from + length > compact.Length || removed.AsSpan(from, length).Contains(true))
         {
@@ -165,7 +166,7 @@ public static partial class InterfaceText
   private static bool IsWholePhrase(string compact, IReadOnlyList<string> phrases) =>
     phrases.Select(p => Compact(p).Letters).Any(p => p.Length >= MinPhraseLetters
       && Math.Abs(p.Length - compact.Length) <= LengthSlack
-      && Distance(compact.AsSpan(), p) <= (int)Math.Floor(p.Length * (1 - MinPhraseSimilarity)));
+      && Distance(compact.AsSpan(), p) <= p.Length / PhraseLettersPerError);
 
   /// <summary>
   /// True when the whole read is a piece of one interface phrase, allowing a wrong letter in every
