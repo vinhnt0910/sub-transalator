@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ps5SubTranslator.Ocr;
@@ -32,6 +32,9 @@ public static partial class InterfaceText
     "Stop Recording", "Start Recording", "Recording Started", "Recording Stopped", "Screenshot Saved",
     "Saved Screenshot", "Video Clip Saved", "Saved Video Clip", "Trophy Unlocked", "You Earned a Trophy",
     "Controller Battery Low", "Press the PS Button",
+    // The same in Vietnamese; compared without accents, since OCR often drops them ("Bn tin chính thc").
+    "Bản tin chính thức", "Video clip mới", "Đã lưu ảnh chụp màn hình", "Đã lưu video clip", "Bắt đầu ghi hình",
+    "Dừng ghi hình", "Bạn đã nhận được một chiếc cúp",
   ];
 
   /// <summary>
@@ -245,12 +248,29 @@ public static partial class InterfaceText
     {
       if (char.IsLetterOrDigit(text[i]))
       {
-        letters.Append(char.ToLowerInvariant(text[i]));
+        letters.Append(BaseLetter(char.ToLowerInvariant(text[i])));
         positions.Add(i);
       }
     }
 
     return (letters.ToString(), positions);
+  }
+
+  /// <summary>The letter without its accent ("ả" -> "a", "đ" -> "d"), so a read that lost its accents still matches.</summary>
+  private static char BaseLetter(char c)
+  {
+    if (c < 128)
+    {
+      return c;
+    }
+
+    if (c == 'đ')
+    {
+      return 'd';
+    }
+
+    var decomposed = c.ToString().Normalize(NormalizationForm.FormD);
+    return decomposed.Length > 0 && decomposed[0] < 128 ? decomposed[0] : c;
   }
 
   /// <summary>Levenshtein distance.</summary>
