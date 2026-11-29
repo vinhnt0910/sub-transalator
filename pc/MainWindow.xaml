@@ -1,0 +1,633 @@
+﻿<Window x:Class="Ps5SubTranslator.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Ps5SubTranslator"
+        Title="PS5 Sub Translator" Icon="Assets/app.ico" Width="880" Height="800" MinWidth="640" MinHeight="640"
+        Background="{DynamicResource BgBrush}" Foreground="{DynamicResource TextBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" WindowStartupLocation="CenterScreen">
+  <!-- Every colour comes from the selected game profile's theme (ThemeApplier); cards are frosted glass (GlassCard). -->
+  <Window.Resources>
+    <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <FontFamily x:Key="TitleFont">Cambria, Constantia, Georgia</FontFamily>
+
+    <Style x:Key="BaseButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ControlBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="16,10" />
+      <Setter Property="Margin" Value="0,0,10,10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource Corner}" SnapsToDevicePixels="True">
+              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LabelBrush}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="Button" BasedOn="{StaticResource BaseButton}" />
+    <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+      <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource HighlightBrush}" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="20,10" />
+      <Setter Property="Effect" Value="{DynamicResource AccentGlow}" />
+    </Style>
+
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="Bd" Background="Transparent" CornerRadius="{DynamicResource Corner}" Margin="4,2">
+              <ContentPresenter Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ItemHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ItemSelectedBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Focusable="False" ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource ControlBorderBrush}"
+                            BorderThickness="1" CornerRadius="{DynamicResource Corner}">
+                      <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0" Data="M0,0 L5,5 L10,0"
+                            Stroke="{DynamicResource LabelBrush}" StrokeThickness="2" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter IsHitTestVisible="False" Margin="14,8,36,8" VerticalAlignment="Center"
+                                Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
+              <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+                <Border Background="{DynamicResource PopupBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource Corner}" Margin="0,6,0,0" Padding="0,4"
+                        MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                  <ScrollViewer>
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Frosted glass card: blurred backdrop, game-tinted wash, a faint sheen, then the content -->
+    <Style TargetType="local:GlassCard">
+      <Setter Property="Background" Value="{DynamicResource GlassTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="Padding" Value="14,12" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="local:GlassCard">
+            <Grid ClipToBounds="True">
+              <Rectangle x:Name="PART_Glass" />
+              <Border Background="{TemplateBinding Background}" />
+              <Border Background="{DynamicResource SheenBrush}" />
+              <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource Corner}"
+                      Padding="{TemplateBinding Padding}">
+                <ContentPresenter />
+              </Border>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="CardLabel" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
+      <Setter Property="Margin" Value="8,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- Tabs: a row of pill headers; the selected one is filled with the accent -->
+    <Style TargetType="TabControl">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabControl">
+            <DockPanel>
+              <TabPanel DockPanel.Dock="Top" IsItemsHost="True" Background="Transparent" />
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
+            </DockPanel>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border x:Name="Bd" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource ControlBorderBrush}"
+                    BorderThickness="1" CornerRadius="{DynamicResource Corner}" Padding="18,8" Margin="0,0,8,0">
+              <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentGradient}" />
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HighlightBrush}" />
+                <Setter Property="Foreground" Value="White" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LabelBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- Thin glass scroll bar: a frosted thumb, no track or arrows -->
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8" />
+      <Setter Property="MinWidth" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Glass" CornerRadius="4" Margin="1" Background="#38FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" />
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Glass" Property="Background" Value="#66FFFFFF" />
+                          </Trigger>
+                          <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Glass" Property="Background" Value="#80FFFFFF" />
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Orientation" Value="Horizontal">
+                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto" />
+          <Setter Property="MinWidth" Value="0" />
+          <Setter Property="Height" Value="8" />
+          <Setter Property="MinHeight" Value="8" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ControlBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+      <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="{DynamicResource Corner}">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LabelBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- A colour in a drop-down: swatch + name (used by the text and speaker colour boxes) -->
+    <DataTemplate x:Key="ColorChoiceTemplate">
+      <StackPanel Orientation="Horizontal">
+        <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Swatch}" BorderBrush="{DynamicResource ControlBorderBrush}"
+                BorderThickness="1" Margin="0,0,8,0" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+      </StackPanel>
+    </DataTemplate>
+    <!-- Labels of the fields inside a section: quieter than the section title so the title stands out -->
+    <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource CardLabel}">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style x:Key="CardIcon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <!-- Connection light in a card's corner: green ok, amber connecting, red error, grey off (fixed colours, any theme) -->
+    <Style x:Key="StatusDot" TargetType="Ellipse">
+      <Setter Property="Width" Value="11" />
+      <Setter Property="Height" Value="11" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fill" Value="#6B7280" />
+      <Setter Property="Stroke" Value="#33FFFFFF" />
+      <Setter Property="StrokeThickness" Value="1" />
+    </Style>
+
+    <Storyboard x:Key="LivePulse" RepeatBehavior="Forever" AutoReverse="True">
+      <DoubleAnimation Storyboard.TargetName="LiveDot" Storyboard.TargetProperty="Opacity" From="1" To="0.25" Duration="0:0:0.8" />
+    </Storyboard>
+  </Window.Resources>
+  <Window.Triggers>
+    <EventTrigger RoutedEvent="Window.Loaded">
+      <BeginStoryboard Storyboard="{StaticResource LivePulse}" />
+    </EventTrigger>
+  </Window.Triggers>
+
+  <Grid x:Name="Root" local:GlassCard.Backdrop="{Binding ElementName=Backdrop}">
+    <!-- Backdrop: theme glows, the profile's picture and an ink shade. Glass cards show it blurred. -->
+    <Grid x:Name="Backdrop">
+      <Rectangle Fill="{DynamicResource BackdropBrush}" />
+      <Image x:Name="BackgroundImage" Stretch="UniformToFill" Visibility="Collapsed" Opacity="0.75" />
+      <Rectangle x:Name="BackgroundShade" Visibility="Collapsed">
+        <Rectangle.Fill>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#80000000" Offset="0" />
+            <GradientStop Color="#4D000000" Offset="0.35" />
+            <GradientStop Color="#A6000000" Offset="0.75" />
+            <GradientStop Color="#D9000000" Offset="1" />
+          </LinearGradientBrush>
+        </Rectangle.Fill>
+      </Rectangle>
+    </Grid>
+
+    <Grid Margin="22,18,22,14">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!-- Header with a blade-cut stroke under the title -->
+      <Grid Grid.Row="0" Margin="0,0,0,14">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel>
+          <TextBlock Text="PS5 SUB TRANSLATOR" FontFamily="{StaticResource TitleFont}" FontSize="28" FontWeight="Bold"
+                     Foreground="{DynamicResource TitleGradient}">
+            <TextBlock.Effect>
+              <DropShadowEffect Color="Black" BlurRadius="8" ShadowDepth="1" Opacity="0.7" />
+            </TextBlock.Effect>
+          </TextBlock>
+          <Path Data="M0,4 L260,0 L300,2 L260,3 L0,6 Z" Height="7" Stretch="Fill" Width="300" HorizontalAlignment="Left" Margin="0,2,0,0"
+                Fill="{DynamicResource CutGradient}" />
+          <TextBlock Text="Dịch phụ đề game trực tiếp · PP-OCRv6 + Claude / Groq" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="2,4,0,0" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Border x:Name="LivePill" VerticalAlignment="Center" CornerRadius="{DynamicResource Corner}" Padding="12,6" BorderThickness="1">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="LiveDot" Width="9" Height="9" VerticalAlignment="Center" />
+              <TextBlock x:Name="LiveText" Text="TẠM DỪNG" FontWeight="Bold" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+
+      <!-- Current status -->
+      <local:GlassCard Grid.Row="1" Margin="0,0,0,10">
+        <StackPanel Orientation="Horizontal">
+          <Rectangle Width="3" Margin="-14,-12,11,-12" Fill="{DynamicResource HighlightBrush}" />
+          <TextBlock Style="{StaticResource CardIcon}" Text="&#xE946;" Foreground="{DynamicResource HighlightBrush}" />
+          <TextBlock x:Name="StatusText" Text="Sẵn sàng" Foreground="{DynamicResource HighlightBrush}" Margin="10,0,0,0" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </StackPanel>
+      </local:GlassCard>
+
+      <!-- Status cards -->
+      <UniformGrid Grid.Row="2" Columns="3" Margin="-5,0,-5,10">
+        <local:GlassCard Margin="5,0">
+          <StackPanel>
+            <Grid>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE7FC;" />
+                <TextBlock Style="{StaticResource CardLabel}" Text="PS5" />
+              </StackPanel>
+              <Ellipse x:Name="Ps5Dot" Style="{StaticResource StatusDot}" />
+            </Grid>
+            <TextBlock x:Name="SourceText" Text="Chưa kết nối" Margin="0,8,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+        </local:GlassCard>
+        <local:GlassCard Margin="5,0">
+          <StackPanel>
+            <Grid>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE7F4;" />
+                <TextBlock Style="{StaticResource CardLabel}" Text="TV" />
+              </StackPanel>
+              <Ellipse x:Name="TvDot" Style="{StaticResource StatusDot}" />
+            </Grid>
+            <TextBlock x:Name="TvText" Text="Chưa kết nối" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+        </local:GlassCard>
+        <local:GlassCard Margin="5,0">
+          <StackPanel>
+            <Grid>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE945;" />
+                <TextBlock Style="{StaticResource CardLabel}" Text="AI" />
+              </StackPanel>
+              <Ellipse x:Name="AiDot" Style="{StaticResource StatusDot}" />
+            </Grid>
+            <TextBlock x:Name="ProvidersText" Margin="0,8,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+        </local:GlassCard>
+      </UniformGrid>
+
+      <!-- Three tabs: live translation, translation settings, PS5 / TV connection -->
+      <TabControl Grid.Row="3" x:Name="MainTabs">
+        <TabItem Header="Live dịch">
+          <Grid Margin="0,12,0,0">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <local:GlassCard Grid.Row="0" Margin="0,0,0,14" BorderBrush="{DynamicResource InfoBorderBrush}">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource CardIcon}" Text="&#xE9D2;" Foreground="{DynamicResource InfoBrush}" />
+                <TextBlock x:Name="UsageText" Text="Chi phí lần chạy này: $0.0000" Foreground="{DynamicResource InfoBrush}" Margin="10,0,0,0" TextWrapping="Wrap" VerticalAlignment="Center" />
+              </StackPanel>
+            </local:GlassCard>
+            <WrapPanel Grid.Row="1">
+              <Button x:Name="StartButton" Style="{StaticResource PrimaryButton}" Content="▶ Bắt đầu dịch (F9)" Click="OnStartStop" />
+              <Button Content="Chọn vùng phụ đề" Click="OnPickRegion" />
+              <Button x:Name="ScreenButton" Content="Dịch toàn màn hình (F8)" Click="OnTranslateScreen" />
+              <Button x:Name="AutoButton" Content="Tự dịch menu: TẮT" Click="OnToggleAuto" />
+            </WrapPanel>
+            <Grid Grid.Row="2">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+              </Grid.RowDefinitions>
+              <StackPanel Orientation="Horizontal" Margin="2,0,0,8">
+                <Rectangle Width="16" Height="3" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="CÂU DỊCH GẦN ĐÂY" FontFamily="{StaticResource TitleFont}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource LabelBrush}" Margin="8,0,0,0" VerticalAlignment="Center" />
+              </StackPanel>
+              <local:GlassCard Grid.Row="1" Padding="6">
+                <ListBox x:Name="HistoryList" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                  <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                      <Setter Property="Template">
+                        <Setter.Value>
+                          <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Bd" Background="{DynamicResource ItemBrush}" CornerRadius="{DynamicResource Corner}" Margin="2,3">
+                              <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                              <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ItemHoverBrush}" />
+                              </Trigger>
+                            </ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Setter.Value>
+                      </Setter>
+                    </Style>
+                  </ListBox.ItemContainerStyle>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="3" />
+                          <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Background="{DynamicResource AccentBrush}" />
+                        <StackPanel Grid.Column="1" Margin="12,8,12,8">
+                          <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource TextStrongBrush}">
+                            <Run Text="{Binding SpeakerLabel, Mode=OneWay}" Foreground="{DynamicResource LabelBrush}" /><Run Text="{Binding Vietnamese, Mode=OneWay}" />
+                          </TextBlock>
+                          <TextBlock Text="{Binding Source}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,3,0,0" />
+                          <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                            <Border Background="{DynamicResource InfoBgBrush}" BorderBrush="{DynamicResource InfoBorderBrush}" VerticalAlignment="Center"
+                                    BorderThickness="1" CornerRadius="{DynamicResource Corner}" Padding="6,1">
+                              <TextBlock FontSize="11" Foreground="{DynamicResource InfoBrush}" FontFamily="Cascadia Mono, Consolas" Text="{Binding Timing, Mode=OneWay}" />
+                            </Border>
+                            <Button Content="✎ Sửa" Tag="{Binding}" Click="OnEditHistory" FontSize="11" Padding="9,2" Margin="8,0,0,0"
+                                    ToolTip="Tự sửa bản dịch; lần sau gặp câu này sẽ dùng bản của bạn" />
+                            <Button Content="↻ Dịch lại" Tag="{Binding}" Click="OnRetranslateHistory" FontSize="11" Padding="9,2" Margin="6,0,0,0"
+                                    ToolTip="Bỏ bản dịch cũ và nhờ AI dịch lại" />
+                          </StackPanel>
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </local:GlassCard>
+            </Grid>
+          </Grid>
+        </TabItem>
+        <TabItem Header="Cài đặt dịch">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+            <StackPanel>
+              <local:GlassCard Margin="0,4,0,10">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="THỨ TỰ AI" Style="{StaticResource CardLabel}" Margin="0,0,10,0" />
+                  <ComboBox Grid.Column="1" x:Name="ProviderOrderBox" SelectionChanged="OnProviderOrderChanged" />
+                  <TextBlock Grid.Column="2" Text="HỒ SƠ GAME" Style="{StaticResource CardLabel}" Margin="18,0,10,0" />
+                  <ComboBox Grid.Column="3" x:Name="GameProfileBox" DropDownOpened="OnGameProfileDropDown" SelectionChanged="OnGameProfileChanged"
+                            ToolTip="Nhân vật, quan hệ, cách xưng hô, ảnh nền và màu sắc của game đang chơi (thư mục profiles)" />
+                  <Button Grid.Column="4" Content="Sửa hồ sơ" Click="OnEditGameProfile" Margin="10,0,0,0" Padding="14,8" />
+                  <Button Grid.Column="5" x:Name="ImportTextButton" Content="Nhập bản dịch" Click="OnImportGameText" Margin="8,0,0,0" Padding="14,8"
+                          ToolTip="Nạp bản dịch có sẵn của game (Việt hóa hoặc bản chính thức) từ file JSON chung: câu nào có sẵn sẽ hiện ngay, không cần gọi AI" />
+                </Grid>
+              </local:GlassCard>
+              <local:GlassCard Margin="0,0,0,14">
+                <StackPanel>
+                  <Border Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnToggleTvStyle"
+                          ToolTip="Bấm để mở / thu gọn cài đặt phụ đề trên TV">
+                    <DockPanel>
+                      <Border DockPanel.Dock="Right" Width="24" Height="24" CornerRadius="12" Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1">
+                        <TextBlock x:Name="TvStyleArrow" Text="▾" FontSize="13" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1,0,0,1" />
+                      </Border>
+                      <TextBlock Text="PHỤ ĐỀ TRÊN TV" Style="{StaticResource CardLabel}" Margin="0" VerticalAlignment="Center" />
+                      <TextBlock x:Name="TvStyleSummary" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="12,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                  </Border>
+                  <Rectangle x:Name="TvStyleDivider" Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,10,0,0" />
+                  <Grid x:Name="TvStylePanel" Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="VỊ TRÍ BẢN DỊCH" Style="{StaticResource FieldLabel}" Margin="0,0,10,0" />
+                    <ComboBox Grid.Column="1" Grid.ColumnSpan="5" x:Name="SubtitleCoverBox" SelectionChanged="OnSubtitleCoverChanged"
+                              ToolTip="Đặt câu tiếng Việt ngay trên / dưới phụ đề tiếng Anh của game (vị trí lấy từ OCR), hoặc phủ nền che luôn chữ tiếng Anh" />
+                    <TextBlock Grid.Row="1" Text="CỠ CHỮ" Style="{StaticResource FieldLabel}" Margin="0,10,10,0" />
+                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="TvScaleBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0" />
+                    <TextBlock Grid.Row="1" Grid.Column="2" Text="MÀU CHỮ" Style="{StaticResource FieldLabel}" Margin="18,10,10,0" />
+                    <ComboBox Grid.Row="1" Grid.Column="3" x:Name="TvColorBox" ItemTemplate="{StaticResource ColorChoiceTemplate}" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0" />
+                    <TextBlock Grid.Row="1" Grid.Column="4" Text="ĐỘ ĐẬM" Style="{StaticResource FieldLabel}" Margin="18,10,10,0" />
+                    <ComboBox Grid.Row="1" Grid.Column="5" x:Name="TvWeightBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0" />
+                    <TextBlock Grid.Row="2" Text="NỀN CHỮ" Style="{StaticResource FieldLabel}" Margin="0,10,10,0" />
+                    <ComboBox Grid.Row="2" Grid.Column="1" x:Name="TvBackgroundBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0" />
+                    <TextBlock Grid.Row="2" Grid.Column="2" Text="TÊN NHÂN VẬT" Style="{StaticResource FieldLabel}" Margin="18,10,10,0" />
+                    <ComboBox Grid.Row="2" Grid.Column="3" x:Name="TvSpeakerColorBox" ItemTemplate="{StaticResource ColorChoiceTemplate}" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0" />
+                    <TextBlock Grid.Row="2" Grid.Column="4" Text="ĐỘ CAO" Style="{StaticResource FieldLabel}" Margin="18,10,10,0" />
+                    <ComboBox Grid.Row="2" Grid.Column="5" x:Name="TvPositionBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0"
+                              ToolTip="Độ cao của phụ đề khi vị trí bản dịch là &quot;Theo độ cao đã chọn&quot;" />
+                    <TextBlock Grid.Row="3" Text="FONT CHỮ" Style="{StaticResource FieldLabel}" Margin="0,10,10,0" />
+                    <ComboBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" x:Name="TvFontBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0"
+                              ToolTip="Chỉ có các font hiện đủ dấu tiếng Việt trên TV" />
+                    <TextBlock Grid.Row="3" Grid.Column="4" Text="VIỀN CHỮ" Style="{StaticResource FieldLabel}" Margin="18,10,10,0" />
+                    <ComboBox Grid.Row="3" Grid.Column="5" x:Name="TvEdgeBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0"
+                              ToolTip="Viền mảnh sắc nét như phụ đề game, thay cho bóng đổ mờ" />
+                    <TextBlock Grid.Row="4" Text="NÉT CHỮ 4K" Style="{StaticResource FieldLabel}" Margin="0,10,10,0" />
+                    <ComboBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" x:Name="TvSharpBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0"
+                              ToolTip="TV vẽ app ở 1080p rồi phóng lên 4K nên chữ mềm hơn phụ đề game; bật để vẽ chữ đúng độ phân giải 4K" />
+                    <TextBlock Grid.Row="5" Text="CỠ CHỮ GAME" Style="{StaticResource FieldLabel}" Margin="0,10,10,0" />
+                    <TextBlock Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="3" x:Name="GameSizeText" VerticalAlignment="Center" TextWrapping="Wrap"
+                               FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,0"
+                               ToolTip="Cỡ chữ 100% = bằng phụ đề tiếng Anh của game; đo một lần ở lần dịch đầu và lưu trong hồ sơ game" />
+                    <Button Grid.Row="5" Grid.Column="4" Grid.ColumnSpan="2" x:Name="MeasureGameSizeButton" Content="Đo lại cỡ chữ game"
+                            Click="OnMeasureGameSize" Margin="18,10,0,0" Padding="10,4"
+                            ToolTip="Xoá cỡ đã lưu trong hồ sơ game; vài câu phụ đề tiếp theo sẽ được đo lại" />
+                    <TextBlock Grid.Row="4" Grid.Column="4" Text="KHUNG DỊCH MH" Style="{StaticResource FieldLabel}" Margin="18,10,10,0" />
+                    <ComboBox Grid.Row="4" Grid.Column="5" x:Name="TvBoxColorBox" SelectionChanged="OnTvStyleChanged" Margin="0,10,0,0"
+                              ToolTip="Nền khung dịch màn hình (menu, thư, vật phẩm): lấy đúng màu nền menu game với chữ tương phản, hoặc nền tối" />
+                  </Grid>
+                </StackPanel>
+              </local:GlassCard>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="Kết nối">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+            <StackPanel>
+              <!-- PS5: connect, and pairing (folded once paired) -->
+              <local:GlassCard Margin="0,0,0,12">
+                <StackPanel>
+                  <DockPanel>
+                    <Button x:Name="ConnectButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Kết nối PS5"
+                            Click="OnConnectPs5" Margin="10,0,0,0" Padding="16,7" />
+                    <TextBlock Text="PS5" Style="{StaticResource CardLabel}" Margin="0" />
+                    <TextBlock Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="12,0,0,0" VerticalAlignment="Center"
+                               Text="Nhận hình qua Remote Play. Không tự kết nối khi mở app, thôi thử lại khi PS5 tắt." />
+                  </DockPanel>
+                  <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,12,0,8" />
+                  <Border Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnTogglePairing" ToolTip="Bấm để mở / thu gọn phần ghép nối">
+                    <DockPanel>
+                      <Border DockPanel.Dock="Right" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource ControlBrush}"
+                              BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1">
+                        <TextBlock x:Name="PairingArrow" Text="▸" FontSize="12" Foreground="{DynamicResource AccentBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1,0,0,1" />
+                      </Border>
+                      <TextBlock Text="GHÉP NỐI PS5" Style="{StaticResource CardLabel}" Margin="0" />
+                      <TextBlock x:Name="PairingSummary" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="12,0,8,0" VerticalAlignment="Center" />
+                    </DockPanel>
+                  </Border>
+                  <local:PairingPanel x:Name="PairingPanel" Margin="0,10,0,0" Visibility="Collapsed" />
+                </StackPanel>
+              </local:GlassCard>
+
+              <!-- TV: install / update the TV app and send it this PC's address -->
+              <local:GlassCard>
+                <StackPanel>
+                  <DockPanel>
+                    <TextBlock Text="TV" Style="{StaticResource CardLabel}" Margin="0" />
+                    <TextBlock x:Name="PcAddressText" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
+                  </DockPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="IP CỦA TV" Style="{StaticResource FieldLabel}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                    <TextBox x:Name="TvIpBox" Width="150" VerticalAlignment="Center" />
+                    <Button x:Name="TvSetupButton" Style="{StaticResource PrimaryButton}" Content="Cài / cập nhật app TV" Click="OnTvSetup"
+                            Margin="10,0,0,0" Padding="14,7" ToolTip="Kết nối TV qua mạng, cài bản app TV mới nhất, cấp quyền hiển thị và gửi địa chỉ PC" />
+                    <Button x:Name="TvAddressButton" Content="Gửi địa chỉ PC" Click="OnTvSendAddress" Margin="8,0,0,0" Padding="14,7"
+                            ToolTip="Dùng khi IP của máy tính đổi: TV tự lưu địa chỉ mới và kết nối lại" />
+                  </StackPanel>
+                  <TextBlock Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                             Text="Lần đầu trên TV: Cài đặt → Hệ thống → Giới thiệu → bấm &quot;Bản dựng&quot; 7 lần → Tuỳ chọn nhà phát triển → bật Gỡ lỗi ADB qua mạng. IP TV ở Cài đặt → Mạng." />
+                  <TextBlock x:Name="TvSetupText" Foreground="{DynamicResource HighlightBrush}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+              </local:GlassCard>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+      </TabControl>
+
+      <TextBlock Grid.Row="4" x:Name="FeedText" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" Margin="2,10,0,0" TextWrapping="Wrap"
+                 FontFamily="Cascadia Mono, Consolas" />
+    </Grid>
+  </Grid>
+</Window>

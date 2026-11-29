@@ -1,0 +1,11 @@
+<Project>
+  <!-- Build output (bin/obj) goes to F:\Builds\ps5-subtitle\pc, not into the source tree on D:. Override with
+       /p:BuildRoot=... ; on a PC without an F: drive the usual bin/obj folders next to the project are used. -->
+  <PropertyGroup Condition="'$(BuildRoot)' == '' And Exists('F:\')">
+    <BuildRoot>F:\Builds\ps5-subtitle\pc\</BuildRoot>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(BuildRoot)' != ''">
+    <BaseOutputPath>$(BuildRoot)bin\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(BuildRoot)obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

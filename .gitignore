@@ -1,0 +1,44 @@
+# Build output (normally under F:\Builds, these catch builds made without the F: drive)
+bin/
+obj/
+build/
+build-bridge/
+build-lib/
+*.apk
+dist/
+
+# IDE / OS
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# Secrets and signing keys
+.env
+.env.local
+.env.*.local
+appsettings.Development.json
+appsettings.Production.json
+secrets.json
+*.pfx
+*.p12
+*.key
+*.keystore
+*.jks
+
+# Game text extracted from games: user-side data, never in the repo
+pc/tools/*.json
+pc/tools/fromsoft/**/*.json
+*.fmg
+*.dcx
+*.bnd
+
+# Runtime files
+*.log
+frame.bmp
+*.idsig
