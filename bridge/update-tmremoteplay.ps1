@@ -1,15 +1,15 @@
-# Replaces the vendored chiaki-ng folder with a trimmed copy of upstream at -Commit (default: newest main).
+# Replaces the vendored chiaki-ng copy in bridge\tmremoteplay with a trimmed copy of upstream at -Commit (default: newest main).
 #
-#   powershell -File bridge\update-chiaki.ps1 -Commit f30da0aaeb96fc0026cc03683153f682352e7d7c
+#   powershell -File bridge\update-tmremoteplay.ps1 -Commit f30da0aaeb96fc0026cc03683153f682352e7d7c
 #
-# Afterwards: review "git diff --stat bridge/chiaki-ng", rebuild (build-bridge.sh), test, update VENDORED.md.
+# Afterwards: review "git diff --stat bridge/tmremoteplay", rebuild (build-bridge.sh), test, update VENDORED.md.
 param(
     [string]$Commit = 'main',
     [string]$Upstream = 'https://github.com/chiaki-ng/chiaki-ng.git',
     [string]$WorkDir = (Join-Path $env:TEMP 'chiaki-ng-update')
 )
 $ErrorActionPreference = 'Stop'
-$target = Join-Path $PSScriptRoot 'chiaki-ng'
+$target = Join-Path $PSScriptRoot 'tmremoteplay'
 $keepNotes = Join-Path $target 'VENDORED.md'
 $notes = if (Test-Path $keepNotes) { Get-Content $keepNotes -Raw } else { $null }
 
@@ -35,4 +35,4 @@ Remove-Item -LiteralPath (Join-Path $WorkDir '.gitmodules') -Force -ErrorAction 
 Remove-Item -LiteralPath $target -Recurse -Force
 Move-Item -LiteralPath $WorkDir -Destination $target
 if ($notes) { Set-Content -LiteralPath $keepNotes -Value $notes -NoNewline }
-Write-Host "chiaki-ng replaced with upstream $sha. Update the commits in VENDORED.md after testing."
+Write-Host "tmremoteplay (chiaki-ng) replaced with upstream $sha. Update the commits in VENDORED.md after testing."

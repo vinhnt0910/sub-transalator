@@ -11,9 +11,9 @@
     <UseWPF>true</UseWPF>
     <AssemblyTitle>PS5 Sub Translator</AssemblyTitle>
     <Product>PS5 Sub Translator</Product>
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
-    <InformationalVersion>1.0</InformationalVersion>
+    <Version>1.0.1</Version>
+    <FileVersion>1.0.1.0</FileVersion>
+    <InformationalVersion>1.0.1</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- App icon (taskbar, title bar, .exe); regenerate with tools\make-icon.ps1 -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>

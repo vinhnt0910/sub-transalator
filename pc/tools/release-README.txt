@@ -1,5 +1,5 @@
-PS5 Subtitle 1.0
-================
+PS5 Subtitle 1.0.1
+==================
 
 Translates PS5 game subtitles and menus to Vietnamese and shows them on an Android / Google TV over the game.
 
@@ -41,7 +41,7 @@ Close the app, replace the app folder with the new one, start it, then press "Ca
 Third-party software
 --------------------
 - ps5bridge is built on chiaki-ng (GNU AGPL v3). Its source is in app\licenses\ps5bridge-source and the license in
-  app\licenses\chiaki-ng-COPYING.txt.
+  app\licenses\tmremoteplay-COPYING.txt (the chiaki-ng license).
 - adb is part of the Android SDK Platform-Tools (see app\licenses\adb-NOTICE.txt).
 - TV fonts (Be Vietnam Pro, Nunito, Montserrat, Lora, Alegreya) are under the SIL Open Font License (app\licenses).
 - Text recognition model: PaddleOCR (Apache 2.0).
