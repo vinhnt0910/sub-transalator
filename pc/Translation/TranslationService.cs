@@ -114,7 +114,11 @@ public sealed class TranslationService
   /// Translates one live subtitle. When the same text is already being translated (the pipeline re-reads a line before
   /// the first answer is back), the caller waits for that answer instead of paying for a second AI call.
   /// </summary>
-  public async Task<TranslationResult> TranslateLine(TranslationPrompt prompt, CancellationToken cancellationToken, Action<string>? onPartial = null)
+  /// <param name="prompt">The line and its context.</param>
+  /// <param name="cancellationToken">Stops the request.</param>
+  /// <param name="onPartial">Gets the first provider's reply while it is being written (streaming), or null.</param>
+  /// <param name="onDraft">Gets the draft provider's whole translation when it is faster than the first provider.</param>
+  public async Task<TranslationResult> TranslateLine(TranslationPrompt prompt, CancellationToken cancellationToken, Action<string>? onPartial = null, Action<string>? onDraft = null)
   {
     var stopwatch = Stopwatch.StartNew();
     var key = SubtitleText.CacheKey(prompt.Text);
@@ -144,7 +148,7 @@ public sealed class TranslationService
 
       try
       {
-        var result = await TranslateUncached(prompt, stopwatch, onPartial, cancellationToken);
+        var result = await TranslateUncached(prompt, stopwatch, onPartial, onDraft, cancellationToken);
         own.SetResult(result);
         return result;
       }
@@ -165,7 +169,7 @@ public sealed class TranslationService
     }
   }
 
-  private async Task<TranslationResult> TranslateUncached(TranslationPrompt prompt, Stopwatch stopwatch, Action<string>? onPartial, CancellationToken cancellationToken)
+  private async Task<TranslationResult> TranslateUncached(TranslationPrompt prompt, Stopwatch stopwatch, Action<string>? onPartial, Action<string>? onDraft, CancellationToken cancellationToken)
   {
     prompt = prompt
       .WithKnownTranslations(line => _cache.TryGet(line, out var vietnamese) ? vietnamese : null)
@@ -176,6 +180,15 @@ public sealed class TranslationService
     var pair = _profile.PairHintFor(prompt);
     prompt = prompt.WithCharacterNotes(pair.Length == 0 ? notes : notes + "\n\nPRONOUNS FOR THIS LINE (mandatory): " + pair);
     var providers = OrderedProviders().ToList();
+    if (onDraft is not null && providers.Count > 0 && DraftProviderBesides(providers[0]) is { } draft)
+    {
+      var refined = await DraftThenRefine(providers[0], draft, prompt, onPartial, onDraft, cancellationToken);
+      if (refined is not null)
+      {
+        return Accept(prompt, refined.Value.Text, refined.Value.Provider, stopwatch);
+      }
+    }
+
     var raced = _settings.RaceProviders ? providers.Take(RaceWidth).ToList() : providers.Take(1).ToList();
     var winner = await Race(raced, prompt, onPartial, cancellationToken);
     if (winner is not null)
@@ -193,6 +206,60 @@ public sealed class TranslationService
     }
 
     throw new DomainException("TRANSLATION_ALL_PROVIDERS_FAILED", "No AI provider could translate the subtitle.");
+  }
+
+  /// <summary>The configured draft provider when it has a key and is not <paramref name="preferred"/> itself.</summary>
+  private ITranslationProvider? DraftProviderBesides(ITranslationProvider preferred) =>
+    _settings.DraftProvider.Length > 0
+    && _providers.TryGetValue(_settings.DraftProvider, out var draft) && draft.IsConfigured && draft != preferred
+      ? draft
+      : null;
+
+  /// <summary>
+  /// Asks the preferred and the draft provider at once. A draft that comes first goes to <paramref name="onDraft"/>
+  /// (shown at once); the preferred provider then has <see cref="TranslatorSettings.RefineWaitMs"/> to replace it. The
+  /// preferred answer wins whenever it comes; the draft is kept when the preferred provider fails or is too slow.
+  /// </summary>
+  private async Task<(string Text, string Provider)?> DraftThenRefine(ITranslationProvider preferred, ITranslationProvider draft, TranslationPrompt prompt, Action<string>? onPartial, Action<string> onDraft, CancellationToken cancellationToken)
+  {
+    using var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    var best = TryProvider(preferred, ct => Ask(preferred, prompt, onPartial, ct), cancel.Token);
+    var quick = TryProvider(draft, ct => draft.TranslateLine(prompt, ct), cancel.Token);
+    if (await Task.WhenAny(best, quick) == best)
+    {
+      var bestFirst = await best;
+      if (bestFirst is not null)
+      {
+        await cancel.CancelAsync();   // the good translation is already here: no draft needed
+        return (bestFirst, preferred.Name);
+      }
+
+      return await quick is { } fallback ? (fallback, draft.Name) : null;
+    }
+
+    var quickText = await quick;
+    if (quickText is not null && CleanReply(quickText, prompt) is { } shown)
+    {
+      onDraft(shown);
+    }
+
+    var finished = await Task.WhenAny(best, Task.Delay(_settings.RefineWaitMs, cancellationToken));
+    var bestText = finished == best ? await best : null;
+    if (bestText is not null)
+    {
+      return (bestText, preferred.Name);
+    }
+
+    await cancel.CancelAsync();
+    return quickText is null ? null : (quickText, draft.Name);
+  }
+
+  /// <summary>The reply as it would be shown (notes and echoed speaker label removed), or null when unusable.</summary>
+  private static string? CleanReply(string reply, TranslationPrompt prompt)
+  {
+    var cleaned = TranslationPrompt.CleanLineReply(reply);
+    var text = cleaned is null ? null : TranslationPrompt.StripSpeakerEcho(cleaned, prompt.Speaker);
+    return string.IsNullOrWhiteSpace(text) ? null : text;
   }
 
   private TranslationResult Accept(TranslationPrompt prompt, string reply, string provider, Stopwatch stopwatch)

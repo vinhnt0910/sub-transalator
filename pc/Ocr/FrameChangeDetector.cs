@@ -5,8 +5,11 @@ using System.Drawing.Imaging;
 namespace Ps5SubTranslator.Ocr;
 
 /// <summary>
-/// Cheap check that tells whether the subtitle region changed since the last frame, so OCR
-/// (the expensive step) only runs when something new may be on screen.
+/// Cheap check that tells when the subtitle region is worth reading, so OCR (the expensive step) runs on finished
+/// text. It keeps two references: the previous frame (is the picture still moving?) and the last frame read (is there
+/// anything new?). New text is read as soon as the picture holds still, not while it fades or slides in, so the first
+/// read is the whole line ("Who are you?", not "ho are you"); a region that keeps moving (a moving scene behind the
+/// text) is still read every <see cref="MaxSettleMs"/>.
 /// </summary>
 public sealed class FrameChangeDetector
 {
@@ -17,28 +20,68 @@ public sealed class FrameChangeDetector
   private const int CellChangedThreshold = 40;     // a cell whose grey level moved this much counts as changed
   private const double ChangedCellShare = 0.004;   // ...and this share of changed cells is enough
   private const long ForceIntervalMs = 400;        // OCR at least this often anyway (OCR costs ~20 ms)
+  private const long MaxSettleMs = 200;            // longest wait for a fade-in to finish before reading anyway
 
   private byte[]? _previous;
-  private long _lastForcedMs;
+  private byte[]? _lastRead;
+  private long _lastReadMs;
+  private long _movingSinceMs;
 
-  /// <summary>Returns true when <paramref name="frame"/> may show new text since the previous frame.</summary>
+  /// <summary>Returns true when <paramref name="frame"/> should be read: it shows something new and has settled.</summary>
   public bool HasChanged(Bitmap frame)
   {
     var current = Signature(frame);
     var previous = _previous;
     _previous = current;
     var now = Environment.TickCount64;
-    if (previous is null || now - _lastForcedMs >= ForceIntervalMs)
+    if (previous is null || _lastRead is null || now - _lastReadMs >= ForceIntervalMs)
     {
-      _lastForcedMs = now;
-      return true;
+      return Read(current, now);
     }
 
+    if (!Differs(current, _lastRead))
+    {
+      _movingSinceMs = 0;   // back to what was read: nothing new
+      return false;
+    }
+
+    if (!Differs(current, previous))
+    {
+      return Read(current, now);   // new and holding still: the text has finished appearing
+    }
+
+    if (_movingSinceMs == 0)
+    {
+      _movingSinceMs = now;
+    }
+
+    return now - _movingSinceMs >= MaxSettleMs && Read(current, now);
+  }
+
+  /// <summary>Forgets the last frames so the next one is read.</summary>
+  public void Reset()
+  {
+    _previous = null;
+    _lastRead = null;
+    _lastReadMs = 0;
+    _movingSinceMs = 0;
+  }
+
+  private bool Read(byte[] current, long now)
+  {
+    _lastRead = current;
+    _lastReadMs = now;
+    _movingSinceMs = 0;
+    return true;
+  }
+
+  private static bool Differs(byte[] current, byte[] other)
+  {
     long total = 0;
     var changedCells = 0;
     for (var i = 0; i < current.Length; i++)
     {
-      var difference = Math.Abs(current[i] - previous[i]);
+      var difference = Math.Abs(current[i] - other[i]);
       total += difference;
       if (difference >= CellChangedThreshold)
       {
@@ -47,13 +90,6 @@ public sealed class FrameChangeDetector
     }
 
     return (double)total / current.Length >= ChangedThreshold || changedCells >= current.Length * ChangedCellShare;
-  }
-
-  /// <summary>Forgets the last frame so the next one counts as changed.</summary>
-  public void Reset()
-  {
-    _previous = null;
-    _lastForcedMs = 0;
   }
 
   private static byte[] Signature(Bitmap frame)

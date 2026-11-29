@@ -158,6 +158,15 @@ public sealed class TranslatorSettings
   /// <summary>Grace period (ms) for the first provider before the second one is asked too; the first answer wins.</summary>
   public int FallbackAfterMs { get; set; } = 700;
 
+  /// <summary>
+  /// Fast provider whose answer is shown as a draft while the first provider is still writing ("" turns drafts off).
+  /// Both are asked at once; the first provider's translation replaces the draft and is the one remembered.
+  /// </summary>
+  public string DraftProvider { get; set; } = ProviderNames.Groq;
+
+  /// <summary>How long (ms) the first provider may take after a draft is shown before the draft is kept as final.</summary>
+  public int RefineWaitMs { get; set; } = 4000;
+
   /// <summary>Providers to try in order; the first one with an API key set and a successful reply wins.</summary>
   public List<string> ProviderOrder { get; set; } = [ProviderNames.Claude, ProviderNames.Groq, ProviderNames.Gemini];
 

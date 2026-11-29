@@ -64,6 +64,7 @@ public sealed class SubtitlePipeline
   private const double MinPartialShare = 0.3;
   private const long ReappearWindowMs = 3000;
   private const string FirstTextProvider = "first-text";
+  private const string DraftProvider = "draft";   // "shown" rows: when the draft provider's text reached the TV
   private const int MissingFramesBeforeStatus = 10;   // ~1 s of captures without a picture
   private const int ReservedGameRows = 2;           // room kept for the game's subtitle: most games show up to two rows
   private const double RowPitchFactor = 1.25;       // row height plus line spacing
@@ -550,7 +551,8 @@ public sealed class SubtitlePipeline
     {
       // A single-speaker line is streamed: the TV gets the start of the translation while Claude is still writing.
       var stream = _settings.StreamToTv && prompts.Count == 1 ? new PartialSubtitle(this, line, prompts[0].Speaker) : null;
-      var results = await Task.WhenAll(prompts.Select(p => _translation.TranslateLine(p, cancellationToken, stream is null ? null : stream.Report)));
+      // The draft provider's quick translation is shown first when the preferred one is slower (a new game, no cache).
+      var results = await Task.WhenAll(prompts.Select(p => _translation.TranslateLine(p, cancellationToken, stream is null ? null : stream.Report, stream is null ? null : stream.Draft)));
       if (stream is not null)
       {
         await stream.Finish();
@@ -587,7 +589,7 @@ public sealed class SubtitlePipeline
       _isShowing = true;
       Interlocked.Exchange(ref _shownAtMs, Environment.TickCount64);
       Interlocked.Exchange(ref _minDisplayMs, Math.Min(MaxMinDisplayMs, BaseDisplayMs + (result.Vietnamese.Length * DisplayMsPerChar)));
-      await _server.SendSubtitle(display, line.ScreenText);
+      await _server.SendSubtitle(display, line.ScreenText, line.RequestId);
       _translation.Usage.RecordTv(FinalTv, display);
       _translation.Usage.RecordShown(Environment.TickCount64 - line.StartedAtMs + line.OcrMs, result.Provider);
       foreach (var part in parts)
@@ -660,15 +662,18 @@ public sealed class SubtitlePipeline
     && line.RequestId > Interlocked.Read(ref _lastShownRequest)
     && (IsConfirmed(line.ScreenText) || IsSameOrVariant(line.ScreenText, _lastText));
 
-  /// <summary>Sends a partial translation (never after the final one) and logs when the first text reached the TV.</summary>
-  private async Task SendPartial(PendingLine line, string text, bool isFirst)
+  /// <summary>
+  /// Sends a partial or draft translation (never after the final one) and logs when the first text reached the TV,
+  /// under <paramref name="firstProvider"/>.
+  /// </summary>
+  private async Task SendPartial(PendingLine line, string text, bool isFirst, string firstProvider)
   {
     var display = line.Prefix + (line.Prefix.Length > 0 ? "\n" : string.Empty) + text;
-    await _server.SendSubtitle(display, line.ScreenText);
+    await _server.SendSubtitle(display, line.ScreenText, line.RequestId);
     _translation.Usage.RecordTv(PartialTv, display);
     if (isFirst)
     {
-      _translation.Usage.RecordShown(Environment.TickCount64 - line.StartedAtMs + line.OcrMs, FirstTextProvider);
+      _translation.Usage.RecordShown(Environment.TickCount64 - line.StartedAtMs + line.OcrMs, firstProvider);
     }
   }
 
@@ -686,6 +691,7 @@ public sealed class SubtitlePipeline
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _isFinal;
     private bool _isSuspect;
+    private bool _hasDraft;   // a whole draft is on the TV: the preferred reply then replaces it only once, at the end
 
     private static bool IsVietnameseLetter(char c) => c > '\u007f' && char.IsLetter(c);
     private bool _hasSent;
@@ -713,7 +719,7 @@ public sealed class SubtitlePipeline
       // Vietnamese has an accented letter within its first words; an English note does not, even when it quotes
       // Vietnamese later on (quotes and dashes are not letters).
       var opening = text[..Math.Min(text.Length, OpeningChars)];
-      if (Volatile.Read(ref _isFinal) || _isSuspect || text.Length < MinChars || text == _last
+      if (Volatile.Read(ref _isFinal) || Volatile.Read(ref _hasDraft) || _isSuspect || text.Length < MinChars || text == _last
         || !opening.Any(IsVietnameseLetter) || TranslationPrompt.LooksLikeCommentary(text) || !pipeline.CanShowPartial(line))
       {
         return;
@@ -735,7 +741,23 @@ public sealed class SubtitlePipeline
       _last = text;
       _lastSentAtMs = now;
       var label = speaker.Length > 0 ? speaker + ": " : string.Empty;
-      _ = Send(label + text + " …");
+      _ = Send(label + text + " …", FirstTextProvider);
+    }
+
+    /// <summary>
+    /// Called with the draft provider's whole translation: shown at once when the line is on screen, after which the
+    /// preferred provider's reply is not streamed but replaces the draft in one step.
+    /// </summary>
+    public void Draft(string text)
+    {
+      if (Volatile.Read(ref _isFinal) || !pipeline.CanShowPartial(line))
+      {
+        return;   // not on screen yet (half drawn): the final translation shows instead
+      }
+
+      Volatile.Write(ref _hasDraft, true);
+      var label = speaker.Length > 0 ? speaker + ": " : string.Empty;
+      _ = Send(label + text, DraftProvider);
     }
 
     /// <summary>Waits for partial sends in flight; nothing partial is sent afterwards.</summary>
@@ -746,14 +768,14 @@ public sealed class SubtitlePipeline
       _gate.Release();
     }
 
-    private async Task Send(string display)
+    private async Task Send(string display, string firstProvider)
     {
       await _gate.WaitAsync();
       try
       {
         if (!_isFinal)
         {
-          await pipeline.SendPartial(line, display, !_hasSent);
+          await pipeline.SendPartial(line, display, !_hasSent, firstProvider);
           _hasSent = true;
         }
       }
