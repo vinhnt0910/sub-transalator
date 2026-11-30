@@ -46,6 +46,7 @@ public sealed partial class GameProfile
   private int? _whiteThreshold;
   private volatile IReadOnlyList<string> _ignoreTexts = [];
   private double? _subtitleRowHeight;
+  private double? _subtitleAxis;
   private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _fullLabels = new(StringComparer.OrdinalIgnoreCase);
 
   /// <summary>Constructor: selects the profile saved in the UI, else the one named by <see cref="TranslatorSettings.GameProfilePath"/>.</summary>
@@ -159,6 +160,7 @@ public sealed partial class GameProfile
       _requireSpeaker = null;
       _whiteThreshold = null;
       _subtitleRowHeight = null;
+      _subtitleAxis = null;
       _ignoreTexts = [];
       _characters = [];
       _pairs = new Dictionary<(string, string), string>();
@@ -176,10 +178,12 @@ public sealed partial class GameProfile
     var raw = ReadText(path);
     var row = SubtitleRowSetting().Match(raw);
     _subtitleRowHeight = row.Success ? double.Parse(row.Groups["value"].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+    var axis = SubtitleAxisSetting().Match(raw);
+    _subtitleAxis = axis.Success ? double.Parse(axis.Groups["value"].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
     _ignoreTexts = IgnoreTextSetting().Matches(raw)
       .SelectMany(m => m.Groups["value"].Value.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
       .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    var (withSettings, characters) = SplitCharacters(IgnoreTextSetting().Replace(SubtitleRowSetting().Replace(raw, string.Empty), string.Empty));
+    var (withSettings, characters) = SplitCharacters(IgnoreTextSetting().Replace(SubtitleAxisSetting().Replace(SubtitleRowSetting().Replace(raw, string.Empty), string.Empty), string.Empty));
     var setting = RequireSpeakerSetting().Match(withSettings);
     _requireSpeaker = setting.Success ? bool.Parse(setting.Groups["value"].Value.ToLowerInvariant()) : null;
     var threshold = WhiteThresholdSetting().Match(withSettings);
@@ -435,6 +439,32 @@ public sealed partial class GameProfile
     File.WriteAllText(path, text + "\r\n");
     _logger.LogInformation("Saved subtitle row height {Row} in {Path}", rowHeight, path);
   }
+
+  /// <summary>
+  /// Where this game's subtitle block is centred across the subtitle region, 0-1 ("Setting: SubtitleAxis = 0.468"),
+  /// learned from the first confirmed lines and saved here. Text away from it (map labels, quest notices at the edges)
+  /// is not dialogue. Null until learned.
+  /// </summary>
+  public double? SubtitleAxis => _subtitleAxis;
+
+  /// <summary>Saves <paramref name="axis"/> as this game's subtitle axis (see <see cref="SubtitleAxis"/>).</summary>
+  public void SaveSubtitleAxis(double axis)
+  {
+    _subtitleAxis = axis;
+    var path = CurrentPath;
+    if (path.Length == 0 || !File.Exists(path))
+    {
+      return;
+    }
+
+    var text = SubtitleAxisSetting().Replace(File.ReadAllText(path), string.Empty).TrimEnd();
+    text += $"\r\n\r\nSetting: SubtitleAxis = {axis.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}";
+    File.WriteAllText(path, text + "\r\n");
+    _logger.LogInformation("Saved subtitle axis {Axis} in {Path}", axis, path);
+  }
+
+  [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*SubtitleAxis\s*=\s*(?<value>0?\.\d+)\s*$\r?\n?")]
+  private static partial System.Text.RegularExpressions.Regex SubtitleAxisSetting();
 
   [System.Text.RegularExpressions.GeneratedRegex(@"(?im)^Setting:\s*SubtitleRowHeight\s*=\s*(?<value>0?\.\d+)\s*$\r?\n?")]
   private static partial System.Text.RegularExpressions.Regex SubtitleRowSetting();

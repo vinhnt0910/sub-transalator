@@ -22,6 +22,7 @@ public sealed class SubtitlePipeline
   private readonly TranslationService _translation;
   private readonly InterfaceLearner _interfaceLearner;
   private readonly ReadVote _vote;
+  private readonly SubtitleBlock _block = new();
   private readonly List<string> _candidateReads = [];   // every read of the pending line, uncorrected, for the vote
   private long _supersededBelow;   // translations of older requests were for a worse read of the same line: not shown
   private readonly SubtitleServer _server;
@@ -213,6 +214,8 @@ public sealed class SubtitlePipeline
       using var filtered = SubtitleImageFilter.KeepWhiteText(frame, _settings.SubtitleUpscale,
         _translation.Profile.WhiteThreshold ?? _settings.SubtitleWhiteThreshold);   // pale or grey game text needs less
       var lines = OcrRows.WithoutEdgeCut(OcrRows.WithoutStrayLabels(await _ocr.Read(filtered ?? frame)));   // "Hacksilver" pick-ups beside the subtitle
+      var profile = _translation.Profile;
+      lines = _block.Keep(lines, profile.SubtitleAxis, profile.Current, Environment.TickCount64);   // map labels, quest notices
       text = SubtitleText.FromLines(_recognizer.IsAvailable && lines.Count > 0 ? _recognizer.ReadRows(frame, lines) : lines);
       if (lines.Count > 0)
       {
@@ -364,6 +367,10 @@ public sealed class SubtitlePipeline
     // WaitUntilConfirmed never sees "neither confirmed nor on screen" in between.
     Record(frame, text, isFresh, isBetterRead ? "confirmed-voted" : "confirmed");
     _interfaceLearner.Observe(text);   // a prompt that keeps coming back is learned and skipped from then on
+    if (_translation.Profile.SubtitleAxis is null && _block.ObserveConfirmed() is { } axis)
+    {
+      _translation.Profile.SaveSubtitleAxis(axis);   // where this game centres its subtitle, learned once
+    }
     _lastText = text;
     RememberLine(text, SplitContinuation(text).Part);
     if (_candidateRequested && _candidateText != text)
