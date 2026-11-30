@@ -34,6 +34,7 @@ public sealed class TranslationService
   private readonly UsageMeter _usage;
   private readonly RecentShortLines _shortLines;
   private readonly GameProfile _profile;
+  private readonly ComparisonLog _comparisons;
   private readonly ConcurrentDictionary<string, Task<TranslationResult>> _inFlight = new();
 
   /// <summary>Constructor.</summary>
@@ -53,6 +54,7 @@ public sealed class TranslationService
     _userSettings = userSettings;
     _settings = options.Value;
     _logger = logger;
+    _comparisons = new ComparisonLog(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ps5SubTranslator"));
   }
 
   /// <summary>Streams when someone wants the partial text, otherwise asks for the whole reply.</summary>
@@ -229,12 +231,14 @@ public sealed class TranslationService
   private async Task<(string Text, string Provider)?> DraftThenRefine(ITranslationProvider preferred, ITranslationProvider draft, TranslationPrompt prompt, LineCallbacks callbacks, CancellationToken cancellationToken)
   {
     var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-    var best = TryProvider(preferred, ct => Ask(preferred, prompt, callbacks.Partial, ct), cancel.Token);
+    var watch = Stopwatch.StartNew();
+    // With DraftOnly the preferred provider works in the background only: it neither streams to nor wins the TV.
+    var best = TryProvider(preferred, ct => Ask(preferred, prompt, _settings.DraftOnly ? null : callbacks.Partial, ct), cancel.Token);
     var quick = TryProvider(draft, ct => draft.TranslateLine(prompt, ct), cancel.Token);
     var isRefiningLater = false;
     try
     {
-      if (await Task.WhenAny(best, quick) == best)
+      if (!_settings.DraftOnly && await Task.WhenAny(best, quick) == best)
       {
         var bestFirst = await best;
         if (bestFirst is not null)
@@ -247,16 +251,21 @@ public sealed class TranslationService
       }
 
       var quickText = await quick;
+      var draftMs = watch.ElapsedMilliseconds;
       var shown = quickText is null ? null : CleanReply(quickText, prompt);
       if (shown is not null)
       {
         callbacks.Draft?.Invoke(shown);
-        if (_settings.RefineInBackground)
+        if (_settings.RefineInBackground || _settings.DraftOnly)
         {
           isRefiningLater = true;
-          _ = RefineLater(best, preferred.Name, prompt, shown, callbacks.Refined, cancel);
+          _ = RefineLater(new RefineJob(best, preferred.Name, draft.Name, prompt, shown, draftMs, watch), callbacks.Refined, cancel);
           return (quickText!, draft.Name);
         }
+      }
+      else if (_settings.DraftOnly)
+      {
+        return await best is { } fallback ? (fallback, preferred.Name) : null;   // the draft provider failed
       }
 
       var finished = await Task.WhenAny(best, Task.Delay(_settings.RefineWaitMs, cancellationToken));
@@ -280,23 +289,25 @@ public sealed class TranslationService
 
   /// <summary>
   /// Waits for the preferred provider after the draft became the line's translation: its translation is remembered
-  /// for next time, and passed to <paramref name="onRefined"/> when it differs clearly from <paramref name="shown"/>.
+  /// for next time, written next to the draft in the <see cref="ComparisonLog"/>, and passed to
+  /// <paramref name="onRefined"/> when it differs clearly from the draft.
   /// </summary>
-  private async Task RefineLater(Task<string?> best, string preferredName, TranslationPrompt prompt, string shown, Action<string>? onRefined, CancellationTokenSource cancel)
+  private async Task RefineLater(RefineJob job, Action<string>? onRefined, CancellationTokenSource cancel)
   {
     try
     {
       cancel.CancelAfter(RefineTimeoutMs);
-      var reply = await best;
-      if (reply is null || CleanReply(reply, prompt) is not { } better)
+      var reply = await job.Best;
+      if (reply is null || CleanReply(reply, job.Prompt) is not { } better)
       {
         return;
       }
 
-      _cache.Set(prompt.Text, better);
-      _shortLines.Add(prompt.Text, prompt.Speaker, better);
-      _usage.RecordLine(prompt.Text, preferredName + RefineSuffix);
-      if (SubtitleText.Similarity(better, shown) < RefineShowBelowSimilarity)
+      _cache.Set(job.Prompt.Text, better);
+      _shortLines.Add(job.Prompt.Text, job.Prompt.Speaker, better);
+      _usage.RecordLine(job.Prompt.Text, job.PreferredName + RefineSuffix);
+      _comparisons.Record(_profile.Current, job, better, job.Watch.ElapsedMilliseconds);
+      if (SubtitleText.Similarity(better, job.Shown) < RefineShowBelowSimilarity)
       {
         onRefined?.Invoke(better);
       }

@@ -185,6 +185,13 @@ public sealed class TranslatorSettings
   /// </summary>
   public bool ShowRefinedOnScreen { get; set; }
 
+  /// <summary>
+  /// Only the draft provider's translation goes to the TV, even when the first provider answers sooner (to measure the
+  /// draft provider alone); the first provider is used on screen only when the draft provider fails. Its background
+  /// translations are still cached and kept next to the drafts in comparisons\&lt;game&gt;.jsonl.
+  /// </summary>
+  public bool DraftOnly { get; set; } = true;
+
   /// <summary>Providers to try in order; the first one with an API key set and a successful reply wins.</summary>
   public List<string> ProviderOrder { get; set; } = [ProviderNames.Claude, ProviderNames.Groq, ProviderNames.Gemini];
 
