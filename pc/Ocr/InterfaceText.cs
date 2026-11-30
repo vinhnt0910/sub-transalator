@@ -83,6 +83,16 @@ public static partial class InterfaceText
       return string.Empty;   // "Unseen Aid 30% Attack Power 1 to next Skill Point 372"
     }
 
+    if (ButtonGlyph().IsMatch(text))
+    {
+      return string.Empty;   // a prompt or banner with a PlayStation button: "... △OPEN QUEST LOG"
+    }
+
+    if (!SentenceEnd().IsMatch(text.Trim()) && !"-–—".Contains(text.TrimEnd()[^1]) && !text.Any(c => "aeiouyAEIOUY".Contains(c)))
+    {
+      return string.Empty;   // letters without a single vowel or a sentence end: "TL W LT" ("I do", "OK", "Wh--" stay)
+    }
+
     if (IsPhrasePiece(compact, phrases))
     {
       return string.Empty;   // a prompt read half faded in or out: "Touch", "mnant", "'s Idol"
@@ -310,6 +320,9 @@ public static partial class InterfaceText
   // Letters only Vietnamese uses. Acute accents (á é í ó ú) are left out: English game names have them ("Mímir").
   [GeneratedRegex(@"[ăâđêôơưĂÂĐÊÔƠƯàèìòùãẽĩõũạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]")]
   private static partial Regex VietnameseLetter();
+
+  [GeneratedRegex(@"[△○□✕◯⨯]")]
+  private static partial Regex ButtonGlyph();
 
   [GeneratedRegex(@"\d+")]
   private static partial Regex NumberPattern();

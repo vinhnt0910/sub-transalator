@@ -486,7 +486,20 @@ public sealed class SubtitlePipeline
       return true;
     }
 
-    return IsPartialRead(text, other) || IsFadingPartOf(text, other);
+    return IsPartialRead(text, other) || IsFadingPartOf(text, other) || HasSameWords(text, other);
+  }
+
+  /// <summary>
+  /// The same words with the speaker label read differently: "Lenardo: Lumos!", "Cocolin Lenardo: Lumos!" and
+  /// "Protego!" after "Cocolin Lenardo: Protego!" are one line, not a new one each (the TV showed each as a new line).
+  /// </summary>
+  private static bool HasSameWords(string text, string other)
+  {
+    var bodies = Bodies(text);
+    return bodies.Length > 0 && bodies == Bodies(other);
+
+    static string Bodies(string value) =>
+      SubtitleText.CacheKey(string.Join(' ', SubtitleText.SplitSegments(value).Select(s => s.Body)));
   }
 
   /// <summary>
