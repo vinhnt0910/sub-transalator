@@ -36,6 +36,7 @@ public sealed partial class GameProfile
 
   private readonly ILogger<GameProfile> _logger;
   private volatile string _lineInstructions = TranslationPrompt.LineInstructions;
+  private volatile string _compactLineInstructions = TranslationPrompt.LineInstructions;
   private volatile string _current = string.Empty;
   private volatile UiTheme _theme = new();
   private volatile IReadOnlyList<CharacterNote> _characters = [];
@@ -85,10 +86,11 @@ public sealed partial class GameProfile
   public string LineInstructions => _lineInstructions;
 
   /// <summary>
-  /// Instructions without the profile, for providers with tight tokens-per-minute limits (Groq free tier): a long
-  /// profile on every line makes them refuse most requests.
+  /// Instructions with only a short digest of the profile (pronoun rules, listener, player, terms; see
+  /// <see cref="ProfileDigest"/>), for providers with tight tokens-per-minute limits (Groq free tier): the whole
+  /// profile on every line makes them refuse most requests, and none of it made them guess pronouns.
   /// </summary>
-  public string CompactLineInstructions => TranslationPrompt.LineInstructions;
+  public string CompactLineInstructions => _compactLineInstructions;
 
   /// <summary>Raised after another profile was selected (the window then changes its background).</summary>
   public event Action? Changed;
@@ -162,6 +164,7 @@ public sealed partial class GameProfile
       _pairs = new Dictionary<(string, string), string>();
       _people = [];
       _lineInstructions = instructions;
+      _compactLineInstructions = TranslationPrompt.LineInstructions;
       _theme = LoadTheme(DefaultBackgroundName) ?? new UiTheme();
       Changed?.Invoke();
       return;
@@ -190,6 +193,7 @@ public sealed partial class GameProfile
     _people = pairs.Keys.SelectMany(k => new[] { k.Speaker, k.Listener }).Distinct().ToList();
     _lineInstructions = instructions + Header + core +
       (characters.Count > 0 ? "\n\nNotes for the characters in the current scene come with each line; follow them exactly." : string.Empty);
+    _compactLineInstructions = TranslationPrompt.LineInstructions + ProfileDigest.From(core);
     _theme = LoadTheme(name!) ?? LoadTheme(DefaultBackgroundName) ?? new UiTheme();
     _logger.LogInformation("Using game profile {Name} ({Length} characters core, {Count} character notes) on top of the general standard", name, text.Length, characters.Count);
     Changed?.Invoke();
