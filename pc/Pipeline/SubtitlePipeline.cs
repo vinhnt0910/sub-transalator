@@ -212,7 +212,7 @@ public sealed class SubtitlePipeline
       // Windows OCR finds the rows; the recognition model (when set up) reads them again from the unfiltered picture.
       using var filtered = SubtitleImageFilter.KeepWhiteText(frame, _settings.SubtitleUpscale,
         _translation.Profile.WhiteThreshold ?? _settings.SubtitleWhiteThreshold);   // pale or grey game text needs less
-      var lines = OcrRows.WithoutStrayLabels(await _ocr.Read(filtered ?? frame));   // "Hacksilver" pick-ups beside the subtitle
+      var lines = OcrRows.WithoutEdgeCut(OcrRows.WithoutStrayLabels(await _ocr.Read(filtered ?? frame)));   // "Hacksilver" pick-ups beside the subtitle
       text = SubtitleText.FromLines(_recognizer.IsAvailable && lines.Count > 0 ? _recognizer.ReadRows(frame, lines) : lines);
       if (lines.Count > 0)
       {
