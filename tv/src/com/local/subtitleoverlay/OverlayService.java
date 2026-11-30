@@ -141,8 +141,9 @@ public class OverlayService extends Service {
     // better translation of the same line fades in place; text that only grows (streamed, or a next speaker added
     // below) changes without motion.
     private static final int T_NONE = 0, T_IN = 1, T_SLIDE = 2, T_REFINE = 3, T_OUT = 4;
-    private static final long SLIDE_MS = 220, REFINE_MS = 160, OUT_MS = 180;
-    private static final int SLIDE_DP = 22;
+    private static final long SLIDE_MS = 300, REFINE_MS = 200, OUT_MS = 220;
+    private static final int SLIDE_DP = 28;
+    private boolean animating;   // a line change is running: the GPU draws the card, the sharp layer stays clear
     private android.animation.ValueAnimator transition;
     private android.widget.ImageView ghostView;
     private android.graphics.Bitmap ghost;
@@ -527,20 +528,16 @@ public class OverlayService extends Service {
      */
     void redrawSharp() {
         if (sharpView == null || !isSharpReady) return;
-        boolean show = isSharp() && card != null && card.getVisibility() == View.VISIBLE && card.getWidth() > 0;
+        // While a line change runs the GPU draws the card (see applyTransition): the sharp layer leaves it out.
+        boolean show = isSharp() && !animating && card != null && card.getVisibility() == View.VISIBLE
+                && card.getWidth() > 0;
         boolean showBoxes = isSharp() && boxLayer != null && boxLayer.getChildCount() > 0;
-        android.graphics.Bitmap oldLine = isSharp() ? ghost : null;   // the previous line, still sliding away
         android.graphics.Rect now = show
                 ? new android.graphics.Rect(
-                        (int) Math.floor(cardLeft * sharpScale), (int) Math.floor((cardTop + cardShift) * sharpScale),
+                        (int) Math.floor(cardLeft * sharpScale), (int) Math.floor(cardTop * sharpScale),
                         (int) Math.ceil((cardLeft + card.getWidth()) * sharpScale),
-                        (int) Math.ceil((cardTop + cardShift + card.getHeight()) * sharpScale))
+                        (int) Math.ceil((cardTop + card.getHeight()) * sharpScale))
                 : new android.graphics.Rect();
-        if (oldLine != null) {
-            now.union((int) Math.floor(ghostLeft * sharpScale), (int) Math.floor((ghostTop + ghostShift) * sharpScale),
-                    (int) Math.ceil((ghostLeft + oldLine.getWidth()) * sharpScale),
-                    (int) Math.ceil((ghostTop + ghostShift + oldLine.getHeight()) * sharpScale));
-        }
         if (showBoxes) {
             // Screen translation boxes can be anywhere: redraw the whole layer.
             now.union(0, 0, Math.round(root.getWidth() * sharpScale), Math.round(root.getHeight() * sharpScale));
@@ -567,23 +564,12 @@ public class OverlayService extends Service {
                 boxLayer.draw(canvas);
                 canvas.restore();
             }
-            if (oldLine != null && ghostAlpha > 0f) {
+            if (show) {
                 canvas.save();
                 canvas.scale(sharpScale, sharpScale);
-                android.graphics.Paint fade = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-                fade.setAlpha(Math.round(ghostAlpha * 255));
-                canvas.drawBitmap(oldLine, ghostLeft, ghostTop + ghostShift, fade);
-                canvas.restore();
-            }
-            if (show && cardFade > 0f) {
-                int saved = canvas.save();
-                canvas.scale(sharpScale, sharpScale);
-                canvas.translate(cardLeft, cardTop + cardShift);
-                if (cardFade < 1f) {
-                    canvas.saveLayerAlpha(0, 0, card.getWidth(), card.getHeight(), Math.round(cardFade * 255));
-                }
+                canvas.translate(cardLeft, cardTop);
                 card.draw(canvas);
-                canvas.restoreToCount(saved);
+                canvas.restore();
             }
             lastSharpRect.set(now);
         } catch (RuntimeException e) {
@@ -855,7 +841,14 @@ public class OverlayService extends Service {
         final boolean hasGhost = ghost != null && (kind == T_SLIDE || kind == T_REFINE || kind == T_OUT);
         final boolean moves = slides && (kind == T_SLIDE || kind == T_IN || kind == T_OUT);
         long duration = kind == T_REFINE ? REFINE_MS : kind == T_OUT ? OUT_MS : SLIDE_MS;
+        // The TV's "animator duration scale" (0.6 on the test TV) shortens every animation; these are part of
+        // reading comfort, so they keep their length.
+        float scale = Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        if (scale > 0f) duration = Math.round(duration / scale);
         if (!hasGhost) ghost = null;
+        // During the change the card is drawn by the GPU (smooth 60 fps); the sharp 4K layer is a software canvas that
+        // managed only two or three frames per change, which looked like a jump. It takes over again at the end.
+        animating = true;
         transition = android.animation.ValueAnimator.ofFloat(0f, 1f);
         transition.setDuration(duration);
         transition.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
@@ -868,7 +861,7 @@ public class OverlayService extends Service {
             applyTransition();
         });
         transition.addListener(new TransitionEnd(this));
-        if (ghost != null && !isSharp()) {
+        if (ghost != null) {
             ghostView.setImageBitmap(ghost);
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) ghostView.getLayoutParams();
             lp.leftMargin = ghostLeft;
@@ -887,6 +880,7 @@ public class OverlayService extends Service {
 
     /** The line change is over: the card stands in place and the old line's picture is dropped. */
     void finishTransition() {
+        animating = false;
         ghost = null;
         ghostShift = 0f;
         ghostAlpha = 0f;
@@ -895,21 +889,20 @@ public class OverlayService extends Service {
         applyTransition();
     }
 
-    /** Puts the animation state on screen: view properties in normal mode, a redraw of the sharp layer in 4K mode. */
+    /**
+     * Puts the animation state on screen with view properties (GPU). In 4K mode the card is hidden from the normal
+     * layer again once the change is over and the sharp layer draws it.
+     */
     private void applyTransition() {
-        if (isSharp()) {
-            ghostView.setVisibility(View.GONE);
+        card.setTranslationY(cardShift);
+        card.setAlpha(animating || !isSharp() ? cardFade : 0f);
+        if (ghost != null) {
+            ghostView.setVisibility(View.VISIBLE);
+            ghostView.setTranslationY(ghostShift);
+            ghostView.setAlpha(ghostAlpha);
         } else {
-            card.setTranslationY(cardShift);
-            card.setAlpha(cardFade);
-            if (ghost != null) {
-                ghostView.setVisibility(View.VISIBLE);
-                ghostView.setTranslationY(ghostShift);
-                ghostView.setAlpha(ghostAlpha);
-            } else {
-                ghostView.setVisibility(View.GONE);
-                ghostView.setImageBitmap(null);
-            }
+            ghostView.setVisibility(View.GONE);
+            ghostView.setImageBitmap(null);
         }
         redrawSharp();
     }
