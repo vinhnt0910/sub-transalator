@@ -313,9 +313,10 @@ public sealed class TranslationService
   {
     using var both = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     var first = TryProvider(provider, ct => provider.TranslateLine(prompt, ct), both.Token);
-    if (_settings.DraftHedgeAfterMs <= 0 || await Task.WhenAny(first, Task.Delay(_settings.DraftHedgeAfterMs, cancellationToken)) == first)
+    if (_settings.DraftHedgeAfterMs < 0
+      || (_settings.DraftHedgeAfterMs > 0 && await Task.WhenAny(first, Task.Delay(_settings.DraftHedgeAfterMs, cancellationToken)) == first))
     {
-      return await first;
+      return await first;   // hedging off, or the first answer came in time
     }
 
     var second = TryProvider(provider, ct => provider.TranslateLine(prompt, ct), both.Token);

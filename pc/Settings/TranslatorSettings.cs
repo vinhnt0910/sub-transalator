@@ -194,9 +194,11 @@ public sealed class TranslatorSettings
 
   /// <summary>
   /// After this long (ms) without the draft provider's answer, the same request is sent once more and the first answer
-  /// wins (0 turns it off): it cuts the occasional multi-second Groq stall.
+  /// wins; 0 sends both at once, a negative value turns it off. Simulated on 75 measured Groq times: off 0.63 s median
+  /// (1.65 s p90), 1000 ms 0.63 s (1.48 s), 0 ms 0.49 s (0.83 s) for twice the requests (Groq free tier: 1,000
+  /// requests a day, 8,000 tokens a minute; when they run out Groq counts as down and Claude takes the lines).
   /// </summary>
-  public int DraftHedgeAfterMs { get; set; } = 1000;
+  public int DraftHedgeAfterMs { get; set; }
 
   /// <summary>Providers to try in order; the first one with an API key set and a successful reply wins.</summary>
   public List<string> ProviderOrder { get; set; } = [ProviderNames.Claude, ProviderNames.Groq, ProviderNames.Gemini];
