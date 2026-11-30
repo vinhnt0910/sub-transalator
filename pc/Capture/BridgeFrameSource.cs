@@ -154,7 +154,7 @@ public sealed class BridgeFrameSource : IFrameSource, IDisposable
   private async Task RunOnce(CancellationToken cancellationToken)
   {
     var arguments = $"stream --host {_settings.Ps5Host} --keys \"{BridgePaths.PairingFile}\" " +
-      $"--res {_settings.BridgeResolution} --fps {_settings.BridgeFps}";
+      $"--res {_settings.BridgeResolution} --fps {_settings.BridgeFps} --bitrate {_settings.BridgeBitrate} --codec {_settings.BridgeCodec}";
     var startInfo = new ProcessStartInfo(BridgePaths.Executable(_settings), arguments)
     {
       WorkingDirectory = Path.GetDirectoryName(BridgePaths.Executable(_settings)),
