@@ -1,6 +1,11 @@
 ﻿# Builds the TV app (PS5-Subtitle-TV.apk) without Gradle: aapt2 -> javac -> d8 -> zipalign -> apksigner.
 # Build files and the APK go to $BuildRoot (F:\Builds\ps5-subtitle\tv by default), not into the source tree.
-param([string]$BuildRoot = 'F:\Builds\ps5-subtitle\tv')
+# A local build is then installed on the TV over adb (the TV IP saved in the PC app, or -TvHost); -NoDeploy skips it.
+param(
+    [string]$BuildRoot = 'F:\Builds\ps5-subtitle\tv',
+    [string]$TvHost = '',
+    [switch]$NoDeploy
+)
 $ErrorActionPreference = 'Stop'
 $proj  = $PSScriptRoot
 $sdk   = 'C:\Users\Admin\AndroidSdk'
@@ -61,3 +66,28 @@ if ($LASTEXITCODE) { throw 'zipalign failed' }
 if ($LASTEXITCODE) { throw 'apksigner failed' }
 
 Write-Host "OK -> $apk"
+
+# 6. Install on the TV (same debug key, so it updates in place and keeps its settings). A TV that is off or not
+#    reachable only gives a warning: the APK is built either way.
+if ($NoDeploy) { return }
+if (-not $TvHost) {
+    $userSettings = Join-Path $env:LOCALAPPDATA 'Ps5SubTranslator\user-settings.json'
+    if (Test-Path $userSettings) { $TvHost = (Get-Content $userSettings -Raw | ConvertFrom-Json).TvHost }
+}
+if (-not $TvHost) { Write-Warning 'No TV IP (set it in the PC app, tab "Ket noi", or pass -TvHost): APK not installed.'; return }
+$adb = "$sdk\platform-tools\adb.exe"
+$device = "${TvHost}:5555"
+$connected = & $adb connect $device 2>&1 | Out-String
+if ($connected -notmatch 'connected') { Write-Warning "TV $TvHost not reachable (is it on?): $($connected.Trim())"; return }
+$installed = & $adb -s $device install -r $apk 2>&1 | Out-String
+if ($installed -notmatch 'Success') { Write-Warning "TV $TvHost did not take the APK: $($installed.Trim())"; return }
+$version = (& $adb -s $device shell dumpsys package com.local.subtitleoverlay 2>&1 | Select-String 'versionName=' | Select-Object -First 1).Line
+# The update stops the overlay service and Android starts it again within a few seconds (the service is not exported,
+# so adb cannot start it itself): wait for it, then say if the TV app has to be opened by hand.
+$running = $null
+for ($i = 0; $i -lt 10 -and -not $running; $i++) {
+    Start-Sleep -Seconds 1
+    $running = & $adb -s $device shell dumpsys activity services com.local.subtitleoverlay 2>&1 | Select-String 'ServiceRecord'
+}
+Write-Host "Installed on TV $TvHost ($($version.Trim()))"
+if (-not $running) { Write-Warning 'The subtitle service did not start again: open the TV app once on the TV.' }

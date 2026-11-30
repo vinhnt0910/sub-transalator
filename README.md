@@ -5,7 +5,7 @@ Translates PS5 game subtitles and menus to Vietnamese and draws them over the ga
 | Folder | What | Build |
 |---|---|---|
 | `pc/` | Windows app (WPF, .NET 10): PS5 picture, OCR, AI translation, phone remote, TV deploy | `dotnet build pc/Ps5SubTranslator.csproj` |
-| `tv/` | Android TV overlay app (Java, no Gradle) | `powershell -File tv/build.ps1` |
+| `tv/` | Android TV overlay app (Java, no Gradle) | `powershell -File tv/build.ps1` (installs on the TV too; `-NoDeploy` skips it) |
 | `bridge/` | `ps5bridge.exe` + `tmremoteplay.dll`: PS5 Remote Play client on chiaki-ng (vendored in `bridge/tmremoteplay`, see its `VENDORED.md`) | `bridge/build-bridge.sh` in MSYS2 UCRT64 |
 
 ## Build output
