@@ -179,6 +179,11 @@ public sealed class UserSettingsStore
           TvStyle.SpeakerColor = TvStyleOptions.DefaultSpeakerColor;   // "auto" / "game" from older versions
         }
 
+        if (!TvStyleOptions.Transitions.Any(o => o.Value == TvStyle.Transition))
+        {
+          TvStyle.Transition = TvStyleOptions.DefaultTransition;   // "slide" (1.0.2) became roll-up
+        }
+
         if (!TvStyleOptions.Scales.Any(o => o.Value == TvStyle.ScalePercent))
         {
           TvStyle.ScalePercent = TvStyleOptions.DefaultScale;   // older sizes were a percent of a fixed base, not of the game

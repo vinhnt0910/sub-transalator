@@ -16,12 +16,16 @@ public static class TvStyleOptions
   public static readonly IReadOnlyList<(string Label, string Value)> BoxColors =
     [("Trùng màu menu game", BoxColorMenu), ("Nền tối", "dark")];
 
-  /// <summary>Default <see cref="TvStyle.Transition"/>: the old line slides up and fades as the new one rises in.</summary>
-  public const string DefaultTransition = "slide";
+  /// <summary>
+  /// Default <see cref="TvStyle.Transition"/>: roll-up, the line being read moves up into a smaller, dimmer previous
+  /// line while the new one fades in below it.
+  /// </summary>
+  public const string DefaultTransition = "rollup";
 
   /// <summary>Line changes on the TV.</summary>
   public static readonly IReadOnlyList<(string Label, string Value)> Transitions =
-    [("Trượt lên mượt", DefaultTransition), ("Mờ dần tại chỗ", "fade"), ("Hiện tức thì", "none")];
+    [("Cuộn 2 dòng – câu trước thu nhỏ, mờ phía trên", DefaultTransition), ("Mờ dần tại chỗ – như phụ đề game", "fade"),
+     ("Hiện tức thì", "none")];
 
   /// <summary>Default <see cref="TvStyle.ScalePercent"/>: the game's own subtitle size.</summary>
   public const int DefaultScale = 100;

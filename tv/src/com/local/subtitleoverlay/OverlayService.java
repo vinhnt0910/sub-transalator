@@ -62,8 +62,8 @@ public class OverlayService extends Service {
     static final String KEY_EDGE = "edge";                // "outline", "outline-bold", "shadow" or "none"
     static final String KEY_SHARP = "sharp";              // 1: draw the subtitle at the panel's full resolution
     static final String DEFAULT_EDGE = "outline";
-    static final String KEY_TRANSITION = "transition";    // line changes: "slide", "fade" or "none"
-    static final String TRANSITION_SLIDE = "slide";
+    static final String KEY_TRANSITION = "transition";    // line changes: "rollup", "fade" or "none"
+    static final String TRANSITION_ROLLUP = "rollup";   // the default; "slide" from 1.1 counts as roll-up too
     static final String KEY_BOX_COLOR = "boxColor";       // screen translation boxes: "menu" (game's colours) or "dark"
     static final String BOX_COLOR_MENU = "menu";
     private static final float OUTLINE_SHARE = 0.10f;      // outline width, share of the text size
@@ -137,18 +137,23 @@ public class OverlayService extends Service {
 
     private boolean hasLiveSubtitle;
 
-    // Line changes: the old line slides up and fades, the new one slides up into place (like subtitles rolling); a
-    // better translation of the same line fades in place; text that only grows (streamed, or a next speaker added
-    // below) changes without motion.
+    // Line changes. "rollup" (default): like roll-up captions, the line being read moves up into a smaller, dimmer
+    // "previous line" above the new one, which fades in where the eye already is; the line before that fades away.
+    // "fade": lines fade out and in where they are, like most games' own subtitles. A better translation of the same
+    // line fades in place; text that only grows (streamed, or a next speaker added below) changes without motion.
     private static final int T_NONE = 0, T_IN = 1, T_SLIDE = 2, T_REFINE = 3, T_OUT = 4;
-    private static final long SLIDE_MS = 300, REFINE_MS = 200, OUT_MS = 220;
-    private static final int SLIDE_DP = 28;
+    private static final long SLIDE_MS = 320, REFINE_MS = 220, OUT_MS = 240;
+    private static final int RISE_DP = 10;           // the new line rises this little as it fades in
+    private static final int PREV_GAP_DP = 4;        // between the previous line and the current one
+    private static final float PREV_SCALE = 0.72f;   // the previous line's size...
+    private static final float PREV_ALPHA = 0.5f;    // ...and opacity
     private boolean animating;   // a line change is running: the GPU draws the card, the sharp layer stays clear
-    private android.animation.ValueAnimator transition;
-    private android.widget.ImageView ghostView;
+    private android.widget.ImageView prevView;    // the previous line, small and dim above the current one
+    private android.widget.ImageView leavingView; // a line on its way out (fading)
+    private boolean hasPrev;
+    private int prevTop, prevHeight;              // where the previous line's picture sits before its transform
     private android.graphics.Bitmap ghost;
     private int ghostLeft, ghostTop;
-    private float ghostShift, ghostAlpha, cardShift, cardFade = 1f;
     private int pendingTransition = T_NONE;
     private long shownLine;
     private String shownVi = "";
@@ -335,12 +340,10 @@ public class OverlayService extends Service {
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         root.addView(card, cardLp);
-        // The previous line as a picture, sliding up and fading while the new one comes in (normal mode only; the
-        // sharp layer draws the same picture itself).
-        ghostView = new android.widget.ImageView(this);
-        ghostView.setVisibility(View.GONE);
-        root.addView(ghostView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
+        // Pictures of earlier lines for the line changes (GPU views): the previous line kept above the current one, and
+        // a line fading out.
+        prevView = makeLineView();
+        leavingView = makeLineView();
         createSharpLayer();
         // Text, size or position changed: draw the card again into the sharp layer once it is laid out.
         root.getViewTreeObserver().addOnGlobalLayoutListener(this::redrawSharp);
@@ -652,7 +655,7 @@ public class OverlayService extends Service {
         changed |= putString(p, e, KEY_EDGE, msg.optString("edge", DEFAULT_EDGE));
         changed |= putInt(p, e, KEY_SHARP, msg.optBoolean("sharp", true) ? 1 : 0);
         changed |= putString(p, e, KEY_BOX_COLOR, msg.optString("boxColor", BOX_COLOR_MENU));
-        changed |= putString(p, e, KEY_TRANSITION, msg.optString("transition", TRANSITION_SLIDE));
+        changed |= putString(p, e, KEY_TRANSITION, msg.optString("transition", TRANSITION_ROLLUP));
         if (changed) e.apply();
     }
 
@@ -787,8 +790,12 @@ public class OverlayService extends Service {
             cardTop = top;
             int kind = pendingTransition;
             pendingTransition = T_NONE;
-            if (kind != T_NONE) startTransition(kind);
-            else redrawSharp();
+            if (kind != T_NONE) {
+                startTransition(kind);
+            } else {
+                if (hasPrev) prevView.animate().translationY(prevTargetY()).setDuration(150).start();   // card grew
+                redrawSharp();
+            }
         });
     }
 
@@ -822,88 +829,136 @@ public class OverlayService extends Service {
         }
     }
 
-    /** Runs one line change; a change still running jumps to its end first. */
-    private void startTransition(int kind) {
-        String style = prefs(this).getString(KEY_TRANSITION, TRANSITION_SLIDE);
-        if ("none".equals(style)) {
-            if (transition != null) transition.end();
-            finishTransition();   // the new text simply replaces the old one
-            return;
-        }
-        final boolean slides = TRANSITION_SLIDE.equals(style);
-        android.graphics.Bitmap next = ghost;   // ending the running change drops its picture, not this one
-        int nextLeft = ghostLeft, nextTop = ghostTop;
-        if (transition != null) transition.end();
-        ghost = next;
-        ghostLeft = nextLeft;
-        ghostTop = nextTop;
-        final float shift = dp(SLIDE_DP);
-        final boolean hasGhost = ghost != null && (kind == T_SLIDE || kind == T_REFINE || kind == T_OUT);
-        final boolean moves = slides && (kind == T_SLIDE || kind == T_IN || kind == T_OUT);
-        long duration = kind == T_REFINE ? REFINE_MS : kind == T_OUT ? OUT_MS : SLIDE_MS;
-        // The TV's "animator duration scale" (0.6 on the test TV) shortens every animation; these are part of
-        // reading comfort, so they keep their length.
+    private android.widget.ImageView makeLineView() {
+        android.widget.ImageView view = new android.widget.ImageView(this);
+        view.setVisibility(View.GONE);
+        root.addView(view, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
+        return view;
+    }
+
+    /** Shows {@code picture} in {@code view} at (left, top), untransformed. */
+    private static void place(android.widget.ImageView view, android.graphics.Bitmap picture, int left, int top) {
+        view.animate().cancel();
+        view.setImageBitmap(picture);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        view.setLayoutParams(lp);
+        view.setPivotX(picture.getWidth() / 2f);
+        view.setPivotY(picture.getHeight());   // shrinks towards its bottom edge, so it stays just above the new line
+        view.setTranslationY(0f);
+        view.setScaleX(1f);
+        view.setScaleY(1f);
+        view.setAlpha(1f);
+        view.setVisibility(View.VISIBLE);
+    }
+
+    /** Translation that puts the previous line's (scaled) bottom just above the current card. */
+    private float prevTargetY() {
+        return (cardTop - dp(PREV_GAP_DP)) - (prevTop + prevHeight);
+    }
+
+    /** Animation length: the TV's animator scale (0.6 on the test TV) would cut these short, so it is undone. */
+    private long scaled(long ms) {
         float scale = Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-        if (scale > 0f) duration = Math.round(duration / scale);
-        if (!hasGhost) ghost = null;
-        // During the change the card is drawn by the GPU (smooth 60 fps); the sharp 4K layer is a software canvas that
-        // managed only two or three frames per change, which looked like a jump. It takes over again at the end.
-        animating = true;
-        transition = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        transition.setDuration(duration);
-        transition.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
-        transition.addUpdateListener(a -> {
-            float p = (float) a.getAnimatedValue();
-            ghostShift = moves ? -shift * p : 0f;
-            ghostAlpha = 1f - Math.min(1f, p * 1.4f);   // the old line is gone a little before the new one settles
-            cardShift = kind == T_OUT ? 0f : moves ? shift * (1f - p) : 0f;
-            cardFade = kind == T_OUT ? 0f : p;
-            applyTransition();
-        });
-        transition.addListener(new TransitionEnd(this));
-        if (ghost != null) {
-            ghostView.setImageBitmap(ghost);
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) ghostView.getLayoutParams();
-            lp.leftMargin = ghostLeft;
-            lp.topMargin = ghostTop;
-            ghostView.setLayoutParams(lp);
-        }
-        transition.start();
-    }
-
-    // Static on purpose (see FeedListener): non-static inner classes crash d8 34.0.0.
-    static final class TransitionEnd extends android.animation.AnimatorListenerAdapter {
-        private final OverlayService service;
-        TransitionEnd(OverlayService service) { this.service = service; }
-        @Override public void onAnimationEnd(android.animation.Animator animation) { service.finishTransition(); }
-    }
-
-    /** The line change is over: the card stands in place and the old line's picture is dropped. */
-    void finishTransition() {
-        animating = false;
-        ghost = null;
-        ghostShift = 0f;
-        ghostAlpha = 0f;
-        cardShift = 0f;
-        cardFade = 1f;
-        applyTransition();
+        return scale > 0f ? Math.round(ms / scale) : ms;
     }
 
     /**
-     * Puts the animation state on screen with view properties (GPU). In 4K mode the card is hidden from the normal
-     * layer again once the change is over and the sharp layer draws it.
+     * Runs one line change with GPU view animations (the sharp 4K layer is a software canvas, too slow to animate: it
+     * takes the card back when the change is over).
      */
-    private void applyTransition() {
-        card.setTranslationY(cardShift);
-        card.setAlpha(animating || !isSharp() ? cardFade : 0f);
-        if (ghost != null) {
-            ghostView.setVisibility(View.VISIBLE);
-            ghostView.setTranslationY(ghostShift);
-            ghostView.setAlpha(ghostAlpha);
-        } else {
-            ghostView.setVisibility(View.GONE);
-            ghostView.setImageBitmap(null);
+    private void startTransition(int kind) {
+        String style = prefs(this).getString(KEY_TRANSITION, TRANSITION_ROLLUP);
+        card.animate().cancel();
+        android.graphics.Bitmap old = (kind == T_SLIDE || kind == T_REFINE || kind == T_OUT) ? ghost : null;
+        ghost = null;
+        if ("none".equals(style)) {
+            leavingView.setVisibility(View.GONE);
+            dropPrevious(0);
+            finishTransition();   // the new text simply replaces the old one
+            return;
         }
+        // Roll-up needs room above the line: not when the TV line sits just below the game's own subtitle.
+        boolean rolls = !"fade".equals(style) && !(cover != null && "below".equals(cover.optString("mode", "")));
+        long duration = scaled(kind == T_REFINE ? REFINE_MS : kind == T_OUT ? OUT_MS : SLIDE_MS);
+        android.view.animation.Interpolator ease = new android.view.animation.DecelerateInterpolator(1.6f);
+        float rise = dp(RISE_DP);
+        animating = true;
+        if (kind == T_SLIDE && rolls && old != null) {
+            if (hasPrev) {
+                // The line before the previous one leaves, from where it is.
+                android.graphics.drawable.Drawable picture = prevView.getDrawable();
+                if (picture instanceof android.graphics.drawable.BitmapDrawable) {
+                    place(leavingView, ((android.graphics.drawable.BitmapDrawable) picture).getBitmap(), prevLeftMargin(), prevTop);
+                    copyTransform(prevView, leavingView);
+                    fadeAway(leavingView, duration, rise);
+                }
+            }
+            // The line being read moves up into the previous-line place, smaller and dimmer.
+            place(prevView, old, ghostLeft, ghostTop);
+            prevTop = ghostTop;
+            prevHeight = old.getHeight();
+            hasPrev = true;
+            prevView.animate().translationY(prevTargetY()).scaleX(PREV_SCALE).scaleY(PREV_SCALE).alpha(PREV_ALPHA)
+                    .setDuration(duration).setInterpolator(ease).start();
+        } else if (old != null) {
+            place(leavingView, old, ghostLeft, ghostTop);
+            fadeAway(leavingView, duration, kind == T_REFINE ? 0f : rise);
+            if (kind != T_REFINE) dropPrevious(duration);
+        } else if (kind == T_IN) {
+            dropPrevious(0);
+        }
+        if (kind == T_OUT) {
+            dropPrevious(duration);
+            card.postDelayed(this::finishTransition, duration);
+            return;
+        }
+        card.setAlpha(0f);
+        card.setTranslationY(kind == T_REFINE ? 0f : rise);
+        card.animate().alpha(1f).translationY(0f).setDuration(duration).setInterpolator(ease)
+                .withEndAction(this::finishTransition).start();
+        redrawSharp();   // clears the card from the sharp layer while the GPU animates it
+    }
+
+    private int prevLeftMargin() {
+        return ((FrameLayout.LayoutParams) prevView.getLayoutParams()).leftMargin;
+    }
+
+    private static void copyTransform(View from, View to) {
+        to.setPivotX(from.getPivotX());
+        to.setPivotY(from.getPivotY());
+        to.setTranslationY(from.getTranslationY());
+        to.setScaleX(from.getScaleX());
+        to.setScaleY(from.getScaleY());
+        to.setAlpha(from.getAlpha());
+    }
+
+    /** Fades a line picture out while it rises by {@code rise}, then hides it. */
+    private static void fadeAway(android.widget.ImageView view, long duration, float rise) {
+        view.animate().alpha(0f).translationY(view.getTranslationY() - rise).setDuration(duration)
+                .withEndAction(() -> { view.setVisibility(View.GONE); view.setImageBitmap(null); }).start();
+    }
+
+    /** Removes the previous line, fading it over {@code duration} ms (0 = at once). */
+    private void dropPrevious(long duration) {
+        if (!hasPrev) return;
+        hasPrev = false;
+        if (duration <= 0) {
+            prevView.animate().cancel();
+            prevView.setVisibility(View.GONE);
+            prevView.setImageBitmap(null);
+        } else {
+            fadeAway(prevView, duration, 0f);
+        }
+    }
+
+    /** The line change is over: the card stands in place, drawn by the sharp layer again in 4K mode. */
+    void finishTransition() {
+        animating = false;
+        card.setTranslationY(0f);
+        card.setAlpha(isSharp() ? 0f : 1f);
         redrawSharp();
     }
 

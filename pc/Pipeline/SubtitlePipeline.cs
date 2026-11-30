@@ -78,7 +78,8 @@ public sealed class SubtitlePipeline
   private const double CoverMarginRowsY = 0.35;
   private const string PartialTv = "partial";   // "tv" rows: every text sent to the TV, to trace display glitches
   private const string FinalTv = "final";
-  private const string RefinedTv = "refined";   // the preferred provider's better translation replaced the draft
+  private const string RefinedTv = "refined";
+  private const long RefineShowWithinMs = 1000;   // later than this a better translation would rewrite text being read   // the preferred provider's better translation replaced the draft
   private const int MinFadingPartLength = 4;   // a fading speaker part keeps at least a word or two
   private const long UnlabeledWindowMs = 6000;  // how long after labelled dialogue an unlabelled sentence still counts
   private const int MinUnlabeledWords = 4;   // "shown" rows for the first streamed words on the TV      // a line back on screen this soon after clearing is re-shown silently
@@ -723,9 +724,10 @@ public sealed class SubtitlePipeline
   /// </summary>
   private async Task ShowRefined(PendingLine line, string speaker, string vietnamese)
   {
-    if (!_isShowing || Interlocked.Read(ref _lastShownRequest) != line.RequestId || _shownSource != line.ScreenText)
+    if (!_isShowing || Interlocked.Read(ref _lastShownRequest) != line.RequestId || _shownSource != line.ScreenText
+      || Environment.TickCount64 - Interlocked.Read(ref _shownAtMs) > RefineShowWithinMs)
     {
-      return;   // the screen moved on: the better translation is only remembered for next time
+      return;   // the screen moved on, or the player is already reading: only remembered for next time
     }
 
     var label = speaker.Length > 0 ? speaker + ": " : string.Empty;
