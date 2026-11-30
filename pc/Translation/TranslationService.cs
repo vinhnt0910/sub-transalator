@@ -24,6 +24,9 @@ public sealed class TranslationService
   private const int RefineTimeoutMs = 15_000;              // a background refinement gives up after this
   private const double RefineShowBelowSimilarity = 0.6;    // the refined text replaces the shown draft only below this
   private const string RefineSuffix = "-refine";           // usage rows of background refinements
+  private const string DownSuffix = "-down";               // usage rows: the draft provider went down...
+  private const string UpSuffix = "-up";                   // ...or came back
+  private readonly ProviderHealth _draftHealth = new();
 
   private readonly IReadOnlyDictionary<string, ITranslationProvider> _providers;
   private readonly TranslationCache _cache;
@@ -234,7 +237,10 @@ public sealed class TranslationService
     var watch = Stopwatch.StartNew();
     // With DraftOnly the preferred provider works in the background only: it neither streams to nor wins the TV.
     var best = TryProvider(preferred, ct => Ask(preferred, prompt, _settings.DraftOnly ? null : callbacks.Partial, ct), cancel.Token);
-    var quick = TryProvider(draft, ct => draft.TranslateLine(prompt, ct), cancel.Token);
+    // While the draft provider is down, lines go to the preferred provider, with a probe of the draft provider now and
+    // then (ProviderHealth).
+    var useDraft = !_settings.DraftOnly || _draftHealth.ShouldTry();
+    var quick = useDraft ? TryProvider(draft, ct => draft.TranslateLine(prompt, ct), cancel.Token) : Task.FromResult<string?>(null);
     var isRefiningLater = false;
     try
     {
@@ -251,6 +257,16 @@ public sealed class TranslationService
       }
 
       var quickText = await quick;
+      if (_settings.DraftOnly && useDraft)
+      {
+        if (quickText is null && !_draftHealth.IsDown)
+        {
+          quickText = await TryProvider(draft, ct => draft.TranslateLine(prompt, ct), cancel.Token);   // a hiccup: once more
+        }
+
+        TrackDraftHealth(draft.Name, quickText is not null);
+      }
+
       var draftMs = watch.ElapsedMilliseconds;
       var shown = quickText is null ? null : CleanReply(quickText, prompt);
       if (shown is not null)
@@ -284,6 +300,17 @@ public sealed class TranslationService
       {
         cancel.Dispose();
       }
+    }
+  }
+
+  /// <summary>Counts a draft line's outcome; logs when the draft provider goes down or comes back.</summary>
+  private void TrackDraftHealth(string draftName, bool isOk)
+  {
+    if (isOk ? _draftHealth.RecordSuccess() : _draftHealth.RecordFailure())
+    {
+      var isDown = _draftHealth.IsDown;
+      _usage.RecordTiming(draftName + (isDown ? DownSuffix : UpSuffix), 0, isDown ? CallOutcome.Failed : CallOutcome.Ok);
+      _logger.LogWarning("Draft provider {Provider} is {State}", draftName, isDown ? "down: lines go to the preferred provider" : "back");
     }
   }
 
