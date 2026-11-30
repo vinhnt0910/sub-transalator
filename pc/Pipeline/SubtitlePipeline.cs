@@ -206,7 +206,7 @@ public sealed class SubtitlePipeline
     string text;
     long ocrMs = 0;
     var isFresh = false;
-    if (_changeDetector.HasChanged(frame))
+    if (_changeDetector.HasChanged(frame, _translation.Profile.WhiteThreshold ?? _settings.SubtitleWhiteThreshold))
     {
       var ocrWatch = Stopwatch.StartNew();
       // Windows OCR finds the rows; the recognition model (when set up) reads them again from the unfiltered picture.
