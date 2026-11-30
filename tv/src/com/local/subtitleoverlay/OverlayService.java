@@ -148,6 +148,8 @@ public class OverlayService extends Service {
     private static final float PREV_SCALE = 0.72f;   // the previous line's size...
     private static final float PREV_ALPHA = 0.5f;    // ...and opacity
     private boolean animating;   // a line change is running: the GPU draws the card, the sharp layer stays clear
+    private static final long PREV_HOLD_MS = 4000;   // a cleared line stays as the previous line this long
+    private final Runnable dropHeldPrevious = () -> dropPrevious(scaled(OUT_MS));
     private android.widget.ImageView prevView;    // the previous line, small and dim above the current one
     private android.widget.ImageView leavingView; // a line on its way out (fading)
     private boolean hasPrev;
@@ -886,7 +888,11 @@ public class OverlayService extends Service {
         android.view.animation.Interpolator ease = new android.view.animation.DecelerateInterpolator(1.6f);
         float rise = dp(RISE_DP);
         animating = true;
-        if (kind == T_SLIDE && rolls && old != null) {
+        // A line the game clears between two lines also rolls up (and waits PREV_HOLD_MS for the next one): dialogue
+        // has short gaps between lines, and fading the line out there meant the roll-up was rarely seen.
+        boolean rolled = (kind == T_SLIDE || kind == T_OUT) && rolls && old != null;
+        main.removeCallbacks(dropHeldPrevious);
+        if (rolled) {
             if (hasPrev) {
                 // The line before the previous one leaves, from where it is.
                 android.graphics.drawable.Drawable picture = prevView.getDrawable();
@@ -908,10 +914,19 @@ public class OverlayService extends Service {
             fadeAway(leavingView, duration, kind == T_REFINE ? 0f : rise);
             if (kind != T_REFINE) dropPrevious(duration);
         } else if (kind == T_IN) {
-            dropPrevious(0);
+            if (rolls && hasPrev) {
+                // The next line after a gap: the held previous line moves to sit just above it.
+                prevView.animate().translationY(prevTargetY()).setDuration(duration).setInterpolator(ease).start();
+            } else {
+                dropPrevious(0);
+            }
         }
         if (kind == T_OUT) {
-            dropPrevious(duration);
+            if (rolled) {
+                main.postDelayed(dropHeldPrevious, PREV_HOLD_MS);   // no next line soon: the conversation is over
+            } else {
+                dropPrevious(duration);
+            }
             card.postDelayed(this::finishTransition, duration);
             return;
         }

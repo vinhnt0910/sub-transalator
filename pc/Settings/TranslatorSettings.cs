@@ -192,6 +192,12 @@ public sealed class TranslatorSettings
   /// </summary>
   public bool DraftOnly { get; set; } = true;
 
+  /// <summary>
+  /// After this long (ms) without the draft provider's answer, the same request is sent once more and the first answer
+  /// wins (0 turns it off): it cuts the occasional multi-second Groq stall.
+  /// </summary>
+  public int DraftHedgeAfterMs { get; set; } = 1000;
+
   /// <summary>Providers to try in order; the first one with an API key set and a successful reply wins.</summary>
   public List<string> ProviderOrder { get; set; } = [ProviderNames.Claude, ProviderNames.Groq, ProviderNames.Gemini];
 

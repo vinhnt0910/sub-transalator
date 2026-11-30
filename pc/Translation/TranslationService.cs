@@ -240,7 +240,7 @@ public sealed class TranslationService
     // While the draft provider is down, lines go to the preferred provider, with a probe of the draft provider now and
     // then (ProviderHealth).
     var useDraft = !_settings.DraftOnly || _draftHealth.ShouldTry();
-    var quick = useDraft ? TryProvider(draft, ct => draft.TranslateLine(prompt, ct), cancel.Token) : Task.FromResult<string?>(null);
+    var quick = useDraft ? Hedged(draft, prompt, cancel.Token) : Task.FromResult<string?>(null);
     var isRefiningLater = false;
     try
     {
@@ -261,7 +261,7 @@ public sealed class TranslationService
       {
         if (quickText is null && !_draftHealth.IsDown)
         {
-          quickText = await TryProvider(draft, ct => draft.TranslateLine(prompt, ct), cancel.Token);   // a hiccup: once more
+          quickText = await Hedged(draft, prompt, cancel.Token);   // a hiccup: once more
         }
 
         TrackDraftHealth(draft.Name, quickText is not null);
@@ -301,6 +301,28 @@ public sealed class TranslationService
         cancel.Dispose();
       }
     }
+  }
+
+  /// <summary>
+  /// Asks <paramref name="provider"/> for the line and, when it has not answered after
+  /// <see cref="TranslatorSettings.DraftHedgeAfterMs"/>, asks again in parallel; the first usable answer wins. Groq's
+  /// answers usually take 0.5-0.9 s but now and then one hangs for seconds (22.7 s once in a test); a second request
+  /// usually lands on another server.
+  /// </summary>
+  private async Task<string?> Hedged(ITranslationProvider provider, TranslationPrompt prompt, CancellationToken cancellationToken)
+  {
+    using var both = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    var first = TryProvider(provider, ct => provider.TranslateLine(prompt, ct), both.Token);
+    if (_settings.DraftHedgeAfterMs <= 0 || await Task.WhenAny(first, Task.Delay(_settings.DraftHedgeAfterMs, cancellationToken)) == first)
+    {
+      return await first;
+    }
+
+    var second = TryProvider(provider, ct => provider.TranslateLine(prompt, ct), both.Token);
+    var done = await Task.WhenAny(first, second);
+    var text = await done ?? await (done == first ? second : first);
+    await both.CancelAsync();   // the slower one is no longer needed
+    return text;
   }
 
   /// <summary>Counts a draft line's outcome; logs when the draft provider goes down or comes back.</summary>
