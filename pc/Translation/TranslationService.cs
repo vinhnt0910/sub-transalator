@@ -21,6 +21,9 @@ public sealed class TranslationService
   public const string CacheProvider = "cache";
 
   private const int RaceWidth = 2;
+  private const int RefineTimeoutMs = 15_000;              // a background refinement gives up after this
+  private const double RefineShowBelowSimilarity = 0.6;    // the refined text replaces the shown draft only below this
+  private const string RefineSuffix = "-refine";           // usage rows of background refinements
 
   private readonly IReadOnlyDictionary<string, ITranslationProvider> _providers;
   private readonly TranslationCache _cache;
@@ -116,10 +119,10 @@ public sealed class TranslationService
   /// </summary>
   /// <param name="prompt">The line and its context.</param>
   /// <param name="cancellationToken">Stops the request.</param>
-  /// <param name="onPartial">Gets the first provider's reply while it is being written (streaming), or null.</param>
-  /// <param name="onDraft">Gets the draft provider's whole translation when it is faster than the first provider.</param>
-  public async Task<TranslationResult> TranslateLine(TranslationPrompt prompt, CancellationToken cancellationToken, Action<string>? onPartial = null, Action<string>? onDraft = null)
+  /// <param name="callbacks">Streamed text, the draft and a later better translation, for a caller that shows them.</param>
+  public async Task<TranslationResult> TranslateLine(TranslationPrompt prompt, CancellationToken cancellationToken, LineCallbacks? callbacks = null)
   {
+    callbacks ??= new LineCallbacks();
     var stopwatch = Stopwatch.StartNew();
     var key = SubtitleText.CacheKey(prompt.Text);
     while (true)
@@ -148,7 +151,7 @@ public sealed class TranslationService
 
       try
       {
-        var result = await TranslateUncached(prompt, stopwatch, onPartial, onDraft, cancellationToken);
+        var result = await TranslateUncached(prompt, stopwatch, callbacks, cancellationToken);
         own.SetResult(result);
         return result;
       }
@@ -169,8 +172,9 @@ public sealed class TranslationService
     }
   }
 
-  private async Task<TranslationResult> TranslateUncached(TranslationPrompt prompt, Stopwatch stopwatch, Action<string>? onPartial, Action<string>? onDraft, CancellationToken cancellationToken)
+  private async Task<TranslationResult> TranslateUncached(TranslationPrompt prompt, Stopwatch stopwatch, LineCallbacks callbacks, CancellationToken cancellationToken)
   {
+    var onPartial = callbacks.Partial;
     prompt = prompt
       .WithKnownTranslations(line => _cache.TryGet(line, out var vietnamese) ? vietnamese : null)
       .WithGlossary(_glossary.Find([prompt.Text]));
@@ -180,9 +184,9 @@ public sealed class TranslationService
     var pair = _profile.PairHintFor(prompt);
     prompt = prompt.WithCharacterNotes(pair.Length == 0 ? notes : notes + "\n\nPRONOUNS FOR THIS LINE (mandatory): " + pair);
     var providers = OrderedProviders().ToList();
-    if (onDraft is not null && providers.Count > 0 && DraftProviderBesides(providers[0]) is { } draft)
+    if (callbacks.Draft is not null && providers.Count > 0 && DraftProviderBesides(providers[0]) is { } draft)
     {
-      var refined = await DraftThenRefine(providers[0], draft, prompt, onPartial, onDraft, cancellationToken);
+      var refined = await DraftThenRefine(providers[0], draft, prompt, callbacks, cancellationToken);
       if (refined is not null)
       {
         return Accept(prompt, refined.Value.Text, refined.Value.Provider, stopwatch);
@@ -216,42 +220,91 @@ public sealed class TranslationService
       : null;
 
   /// <summary>
-  /// Asks the preferred and the draft provider at once. A draft that comes first goes to <paramref name="onDraft"/>
-  /// (shown at once); the preferred provider then has <see cref="TranslatorSettings.RefineWaitMs"/> to replace it. The
-  /// preferred answer wins whenever it comes; the draft is kept when the preferred provider fails or is too slow.
+  /// Asks the preferred and the draft provider at once. A draft that comes first goes to the Draft callback (shown at
+  /// once). With <see cref="TranslatorSettings.RefineInBackground"/> the draft is the line's translation: the preferred
+  /// provider keeps working in the background, its translation replaces the draft in the cache for next time, and it
+  /// goes to the Refined callback only when it says something clearly different. Otherwise the preferred provider has
+  /// <see cref="TranslatorSettings.RefineWaitMs"/> to replace the draft before the draft is kept.
   /// </summary>
-  private async Task<(string Text, string Provider)?> DraftThenRefine(ITranslationProvider preferred, ITranslationProvider draft, TranslationPrompt prompt, Action<string>? onPartial, Action<string> onDraft, CancellationToken cancellationToken)
+  private async Task<(string Text, string Provider)?> DraftThenRefine(ITranslationProvider preferred, ITranslationProvider draft, TranslationPrompt prompt, LineCallbacks callbacks, CancellationToken cancellationToken)
   {
-    using var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-    var best = TryProvider(preferred, ct => Ask(preferred, prompt, onPartial, ct), cancel.Token);
+    var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    var best = TryProvider(preferred, ct => Ask(preferred, prompt, callbacks.Partial, ct), cancel.Token);
     var quick = TryProvider(draft, ct => draft.TranslateLine(prompt, ct), cancel.Token);
-    if (await Task.WhenAny(best, quick) == best)
+    var isRefiningLater = false;
+    try
     {
-      var bestFirst = await best;
-      if (bestFirst is not null)
+      if (await Task.WhenAny(best, quick) == best)
       {
-        await cancel.CancelAsync();   // the good translation is already here: no draft needed
-        return (bestFirst, preferred.Name);
+        var bestFirst = await best;
+        if (bestFirst is not null)
+        {
+          await cancel.CancelAsync();   // the good translation is already here: no draft needed
+          return (bestFirst, preferred.Name);
+        }
+
+        return await quick is { } fallback ? (fallback, draft.Name) : null;
       }
 
-      return await quick is { } fallback ? (fallback, draft.Name) : null;
-    }
+      var quickText = await quick;
+      var shown = quickText is null ? null : CleanReply(quickText, prompt);
+      if (shown is not null)
+      {
+        callbacks.Draft?.Invoke(shown);
+        if (_settings.RefineInBackground)
+        {
+          isRefiningLater = true;
+          _ = RefineLater(best, preferred.Name, prompt, shown, callbacks.Refined, cancel);
+          return (quickText!, draft.Name);
+        }
+      }
 
-    var quickText = await quick;
-    if (quickText is not null && CleanReply(quickText, prompt) is { } shown)
+      var finished = await Task.WhenAny(best, Task.Delay(_settings.RefineWaitMs, cancellationToken));
+      var bestText = finished == best ? await best : null;
+      if (bestText is not null)
+      {
+        return (bestText, preferred.Name);
+      }
+
+      await cancel.CancelAsync();
+      return quickText is null ? null : (quickText, draft.Name);
+    }
+    finally
     {
-      onDraft(shown);
+      if (!isRefiningLater)
+      {
+        cancel.Dispose();
+      }
     }
+  }
 
-    var finished = await Task.WhenAny(best, Task.Delay(_settings.RefineWaitMs, cancellationToken));
-    var bestText = finished == best ? await best : null;
-    if (bestText is not null)
+  /// <summary>
+  /// Waits for the preferred provider after the draft became the line's translation: its translation is remembered
+  /// for next time, and passed to <paramref name="onRefined"/> when it differs clearly from <paramref name="shown"/>.
+  /// </summary>
+  private async Task RefineLater(Task<string?> best, string preferredName, TranslationPrompt prompt, string shown, Action<string>? onRefined, CancellationTokenSource cancel)
+  {
+    try
     {
-      return (bestText, preferred.Name);
-    }
+      cancel.CancelAfter(RefineTimeoutMs);
+      var reply = await best;
+      if (reply is null || CleanReply(reply, prompt) is not { } better)
+      {
+        return;
+      }
 
-    await cancel.CancelAsync();
-    return quickText is null ? null : (quickText, draft.Name);
+      _cache.Set(prompt.Text, better);
+      _shortLines.Add(prompt.Text, prompt.Speaker, better);
+      _usage.RecordLine(prompt.Text, preferredName + RefineSuffix);
+      if (SubtitleText.Similarity(better, shown) < RefineShowBelowSimilarity)
+      {
+        onRefined?.Invoke(better);
+      }
+    }
+    finally
+    {
+      cancel.Dispose();
+    }
   }
 
   /// <summary>The reply as it would be shown (notes and echoed speaker label removed), or null when unusable.</summary>

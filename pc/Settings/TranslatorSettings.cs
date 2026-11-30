@@ -30,6 +30,12 @@ public sealed class TranslatorSettings
   /// <summary>Maximum frames per second the bridge hands to OCR.</summary>
   public int BridgeFps { get; set; } = 10;
 
+  /// <summary>Stream bitrate (kbit/s) asked from the PS5; 0 keeps the preset (15000 at 1080p). More keeps thin letters sharp.</summary>
+  public int BridgeBitrate { get; set; }
+
+  /// <summary>Stream codec: "h265" (sharper text at the same bitrate, PS5 only) or "h264".</summary>
+  public string BridgeCodec { get; set; } = "h264";
+
   /// <summary>Process name (without .exe) of the Remote Play app whose main window is captured; chiaki-ng runs as "chiaki".</summary>
   public string GameProcessName { get; set; } = "chiaki";
 
@@ -166,6 +172,12 @@ public sealed class TranslatorSettings
 
   /// <summary>How long (ms) the first provider may take after a draft is shown before the draft is kept as final.</summary>
   public int RefineWaitMs { get; set; } = 4000;
+
+  /// <summary>
+  /// Keep the draft as the line's translation and let the first provider refine it in the background (remembered for
+  /// next time, shown only when clearly different). False waits up to <see cref="RefineWaitMs"/> to replace the draft.
+  /// </summary>
+  public bool RefineInBackground { get; set; } = true;
 
   /// <summary>Providers to try in order; the first one with an API key set and a successful reply wins.</summary>
   public List<string> ProviderOrder { get; set; } = [ProviderNames.Claude, ProviderNames.Groq, ProviderNames.Gemini];

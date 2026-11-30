@@ -21,6 +21,9 @@ public sealed class SubtitlePipeline
   private readonly WindowsOcrReader _ocr;
   private readonly TranslationService _translation;
   private readonly InterfaceLearner _interfaceLearner;
+  private readonly ReadVote _vote;
+  private readonly List<string> _candidateReads = [];   // every read of the pending line, uncorrected, for the vote
+  private long _supersededBelow;   // translations of older requests were for a worse read of the same line: not shown
   private readonly SubtitleServer _server;
   private readonly UserSettingsStore _userSettings;
   private readonly TranslatorSettings _settings;
@@ -74,6 +77,7 @@ public sealed class SubtitlePipeline
   private const double CoverMarginRowsY = 0.35;
   private const string PartialTv = "partial";   // "tv" rows: every text sent to the TV, to trace display glitches
   private const string FinalTv = "final";
+  private const string RefinedTv = "refined";   // the preferred provider's better translation replaced the draft
   private const int MinFadingPartLength = 4;   // a fading speaker part keeps at least a word or two
   private const long UnlabeledWindowMs = 6000;  // how long after labelled dialogue an unlabelled sentence still counts
   private const int MinUnlabeledWords = 4;   // "shown" rows for the first streamed words on the TV      // a line back on screen this soon after clearing is re-shown silently
@@ -91,6 +95,8 @@ public sealed class SubtitlePipeline
     _ocr = dependencies.Ocr;
     _translation = dependencies.Translation;
     _interfaceLearner = new InterfaceLearner(_translation.Profile);
+    _vote = new ReadVote(EnglishVocabulary.LoadInBackground(
+      System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ps5SubTranslator")));
     _server = dependencies.Server;
     _userSettings = dependencies.UserSettings;
     _settings = options.Value;
@@ -244,6 +250,9 @@ public sealed class SubtitlePipeline
     }
 
     _emptyFrames = 0;
+    // Every read of the pending line is kept for the vote at confirmation. Reads are not spell-corrected: tested on
+    // 7,660 real Sekiro lines with a vocabulary from other games, word fixes damaged 7% of correct lines.
+    var uncorrected = text;
     if (IsSameOrVariant(text, _lastText))
     {
       Record(frame, text, isFresh, "same-as-shown");
@@ -298,6 +307,8 @@ public sealed class SubtitlePipeline
     {
       Record(frame, text, isFresh, "new-candidate");
       _candidateText = text;
+      _candidateReads.Clear();
+      _candidateReads.Add(uncorrected);
       _candidateSinceMs = now;
       _candidateRequested = _settings.SpeculativeTranslate;
       if (_candidateRequested)
@@ -308,15 +319,34 @@ public sealed class SubtitlePipeline
       return "Đang dịch phụ đề";
     }
 
+    if (isFresh)
+    {
+      _candidateReads.Add(uncorrected);
+    }
+
     var stableMs = LooksCutOff(text) ? Math.Max(_settings.StableMs, _settings.IncompleteStableMs) : _settings.StableMs;
     if (now - _candidateSinceMs < stableMs)
     {
       return "Đang dịch phụ đề";
     }
 
+    // Several reads of the line vote: the one with the most real words, then the longest, is the line ("Who are you?"
+    // over "ho are you" read while it faded in).
+    var voted = _vote.Best(_candidateReads);
+    var votedKey = SubtitleText.CacheKey(voted);
+    var firstKey = SubtitleText.CacheKey(_candidateText);
+    var isBetterRead = voted.Length > 0 && votedKey != firstKey
+      && (_vote.KnownShare(voted) > _vote.KnownShare(_candidateText)
+        || (_vote.KnownShare(voted) >= _vote.KnownShare(_candidateText) && votedKey.Length > firstKey.Length
+          && votedKey.Contains(firstKey, StringComparison.Ordinal)));   // the whole line, not the part read while fading in
+    if (isBetterRead)
+    {
+      text = voted;
+    }
+
     // Confirmed: remember it before clearing the candidate, so a finished translation waiting in
     // WaitUntilConfirmed never sees "neither confirmed nor on screen" in between.
-    Record(frame, text, isFresh, "confirmed");
+    Record(frame, text, isFresh, isBetterRead ? "confirmed-voted" : "confirmed");
     _interfaceLearner.Observe(text);   // a prompt that keeps coming back is learned and skipped from then on
     _lastText = text;
     RememberLine(text, SplitContinuation(text).Part);
@@ -328,7 +358,13 @@ public sealed class SubtitlePipeline
       MarkConfirmed(_candidateText);
     }
 
-    if (!_candidateRequested)
+    if (_candidateRequested && isBetterRead)
+    {
+      // The early translation was of a worse read: translate the voted read and drop the early one if not shown yet.
+      Interlocked.Exchange(ref _supersededBelow, Interlocked.Read(ref _latestRequest) + 1);
+      StartTranslation(text, ocrMs, cancellationToken);
+    }
+    else if (!_candidateRequested)
     {
       StartTranslation(text, ocrMs, cancellationToken);
     }
@@ -552,7 +588,8 @@ public sealed class SubtitlePipeline
       // A single-speaker line is streamed: the TV gets the start of the translation while Claude is still writing.
       var stream = _settings.StreamToTv && prompts.Count == 1 ? new PartialSubtitle(this, line, prompts[0].Speaker) : null;
       // The draft provider's quick translation is shown first when the preferred one is slower (a new game, no cache).
-      var results = await Task.WhenAll(prompts.Select(p => _translation.TranslateLine(p, cancellationToken, stream is null ? null : stream.Report, stream is null ? null : stream.Draft)));
+      var callbacks = stream is null ? null : new LineCallbacks(stream.Report, stream.Draft, refined => _ = ShowRefined(line, prompts[0].Speaker, refined));
+      var results = await Task.WhenAll(prompts.Select(p => _translation.TranslateLine(p, cancellationToken, callbacks)));
       if (stream is not null)
       {
         await stream.Finish();
@@ -565,6 +602,12 @@ public sealed class SubtitlePipeline
       if (!await WaitUntilConfirmed(line.ScreenText, cancellationToken))
       {
         _logger.LogDebug("Skipping translation {RequestId}: its line was only half drawn or misread", line.RequestId);
+        return;
+      }
+
+      if (line.RequestId < Interlocked.Read(ref _supersededBelow))
+      {
+        _logger.LogDebug("Skipping translation {RequestId}: a better read of its line is being translated", line.RequestId);
         return;
       }
 
@@ -659,8 +702,27 @@ public sealed class SubtitlePipeline
   /// </summary>
   private bool CanShowPartial(PendingLine line) =>
     line.RequestId == Interlocked.Read(ref _latestRequest)
+    && line.RequestId >= Interlocked.Read(ref _supersededBelow)
     && line.RequestId > Interlocked.Read(ref _lastShownRequest)
     && (IsConfirmed(line.ScreenText) || IsSameOrVariant(line.ScreenText, _lastText));
+
+  /// <summary>
+  /// The preferred provider's translation came after the draft and says something clearly different: it replaces the
+  /// draft on the TV (fading in place) while the line is still the one shown.
+  /// </summary>
+  private async Task ShowRefined(PendingLine line, string speaker, string vietnamese)
+  {
+    if (!_isShowing || Interlocked.Read(ref _lastShownRequest) != line.RequestId || _shownSource != line.ScreenText)
+    {
+      return;   // the screen moved on: the better translation is only remembered for next time
+    }
+
+    var label = speaker.Length > 0 ? speaker + ": " : string.Empty;
+    var display = line.Prefix + (line.Prefix.Length > 0 ? "\n" : string.Empty) + label + vietnamese;
+    _shownVietnamese = display;
+    await _server.SendSubtitle(display, line.ScreenText, line.RequestId);
+    _translation.Usage.RecordTv(RefinedTv, display);
+  }
 
   /// <summary>
   /// Sends a partial or draft translation (never after the final one) and logs when the first text reached the TV,
