@@ -74,6 +74,15 @@ public sealed class TranslatorSettings
   public bool RecognizerWideRows { get; set; } = true;
 
   /// <summary>
+  /// Room (in row heights) added left and right of each row before the recognition model reads it. Windows OCR finds
+  /// rows on the white-filtered picture, where a line's first letter is often too dim to survive ("hat is it?" for
+  /// "What is it?" in Sekiro); the model reads the unfiltered picture and sees it when the crop is wide enough.
+  /// Measured on recorded frames: Sekiro reads that are exactly a game line went from 63 to 86 of 219 (0.4 -> 1.2);
+  /// Hogwarts stayed the same (615 -> 619 of 758).
+  /// </summary>
+  public double RecognizerSidePad { get; set; } = 1.2;
+
+  /// <summary>
   /// Translate only subtitle lines that start with a speaker name ("Atreus: ..."). Turn on for games that show speaker
   /// names (it skips menu labels, map names and half-read lines); leave off for games that do not.
   /// </summary>

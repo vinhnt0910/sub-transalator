@@ -23,7 +23,6 @@ public sealed class OnnxTextRecognizer : IDisposable
 {
   private const int InputHeight = 48;
   private const double VerticalPadShare = 0.25;   // of the row height, so tall letters are not cut
-  private const double HorizontalPadShare = 0.4;
   private const int MinCropPixels = 4;
   private const string ModelFile = "inference.onnx";
   private const string DictionaryFile = "inference.yml";
@@ -40,6 +39,7 @@ public sealed class OnnxTextRecognizer : IDisposable
   private readonly string[] _characters = [];
   private readonly string _inputName = string.Empty;
   private readonly bool _isWideRows;
+  private readonly double _sidePad;
   private bool _isCpuFallback;
   private SessionOptions? _options;
 
@@ -48,6 +48,7 @@ public sealed class OnnxTextRecognizer : IDisposable
   {
     var settings = options.Value;
     _isWideRows = settings.RecognizerWideRows;
+    _sidePad = settings.RecognizerSidePad;
     if (string.IsNullOrWhiteSpace(settings.RecognizerModel))
     {
       return;
@@ -177,9 +178,9 @@ public sealed class OnnxTextRecognizer : IDisposable
   private string Read(Bitmap frame, NormalizedRect region)
   {
     var rowHeight = region.Height * frame.Height;
-    var x0 = (int)Math.Max(0, (region.X * frame.Width) - (rowHeight * HorizontalPadShare));
+    var x0 = (int)Math.Max(0, (region.X * frame.Width) - (rowHeight * _sidePad));
     var y0 = (int)Math.Max(0, (region.Y * frame.Height) - (rowHeight * VerticalPadShare));
-    var x1 = (int)Math.Min(frame.Width, ((region.X + region.Width) * frame.Width) + (rowHeight * HorizontalPadShare));
+    var x1 = (int)Math.Min(frame.Width, ((region.X + region.Width) * frame.Width) + (rowHeight * _sidePad));
     var y1 = (int)Math.Min(frame.Height, ((region.Y + region.Height) * frame.Height) + (rowHeight * VerticalPadShare));
     if (_session is null || x1 - x0 < MinCropPixels || y1 - y0 < MinCropPixels)
     {
