@@ -9,6 +9,7 @@ public static partial class SubtitleText
 {
   private const int MinLetters = 3;
   private const double MinLetterRatio = 0.55;
+  private const string SentencePunctuation = ".,!?…'’\"“”-–—()";
 
   private const int MaxLeadingNameWords = 2;      // "Old Man: ..." at the start of a read
 
@@ -160,9 +161,15 @@ public static partial class SubtitleText
   /// <summary>Normalises spacing and drops text that looks like OCR noise (icons, stray symbols).</summary>
   public static string Clean(string text)
   {
-    var collapsed = FixBrokenK(Whitespace().Replace(text, " ").Trim());
+    // "Professor Fig:Lumos!" – OCR drops the space after a speaker label, and the label was then not split off.
+    var collapsed = GluedLabel().Replace(FixBrokenK(Whitespace().Replace(text, " ").Trim()), ": ");
+    // Sentence punctuation does not count against the letters: Sekiro writes "Wolf... I'm... sorry..." and 283 of its
+    // real lines were dropped as noise. Digits and stray symbols ("/7fa!", "|=-") still do.
     var letters = collapsed.Count(char.IsLetter);
-    if (letters < MinLetters || (double)letters / Math.Max(1, collapsed.Replace(" ", string.Empty).Length) < MinLetterRatio)
+    var others = collapsed.Count(c => !char.IsLetter(c) && !char.IsWhiteSpace(c) && !SentencePunctuation.Contains(c));
+    // A two-letter reply that ends its sentence ("No.", "Oh...", "Hm?") is a line; "IO" or "TL" is not.
+    var isShortReply = letters == MinLetters - 1 && collapsed.Length > 0 && ".!?…".Contains(collapsed[^1]);
+    if ((letters < MinLetters && !isShortReply) || (double)letters / Math.Max(1, letters + others) < MinLetterRatio)
     {
       return string.Empty;
     }
@@ -288,4 +295,8 @@ public static partial class SubtitleText
 
   [GeneratedRegex(@"\s+")]
   private static partial Regex Whitespace();
+
+  // A colon between a lower-case letter and a capital: "Fig:Lumos" (not "10:30", not "C:Close").
+  [GeneratedRegex(@"(?<=\p{Ll}):(?=\p{Lu})")]
+  private static partial Regex GluedLabel();
 }

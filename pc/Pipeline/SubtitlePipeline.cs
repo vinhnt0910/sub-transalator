@@ -257,6 +257,14 @@ public sealed class SubtitlePipeline
       return "Đang dịch phụ đề";
     }
 
+    // OCR noise (a line half faded, letters over snow) is neither translated nor taken as an empty frame: the shown line
+    // stays, and the next clean read decides. The speaker label is left out of the check.
+    if (_vote.IsNonsense(string.Join(' ', SubtitleText.SplitSegments(text).Select(s => s.Body))))
+    {
+      Record(frame, text, isFresh, "nonsense");
+      return "Đang dịch phụ đề";
+    }
+
     _emptyFrames = 0;
     // Every read of the pending line is kept for the vote at confirmation. Reads are not spell-corrected: tested on
     // 7,660 real Sekiro lines with a vocabulary from other games, word fixes damaged 7% of correct lines.

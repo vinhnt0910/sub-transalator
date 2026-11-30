@@ -93,6 +93,11 @@ public static partial class InterfaceText
       return string.Empty;   // letters without a single vowel or a sentence end: "TL W LT" ("I do", "OK", "Wh--" stay)
     }
 
+    if (IsCapitalsMenu(text))
+    {
+      return string.Empty;   // a settings menu or place banner: "FILMGRAINON RESETTODEFAULTS", "DERELICT LOST OUTPOST"
+    }
+
     if (IsPhrasePiece(compact, phrases))
     {
       return string.Empty;   // a prompt read half faded in or out: "Touch", "mnant", "'s Idol"
@@ -152,6 +157,22 @@ public static partial class InterfaceText
   /// letters (or the word "PS5") in an English game's subtitle mean it is not the game talking.
   /// </summary>
   public static bool IsSystemNotice(string text) => VietnameseLetter().IsMatch(text) || ConsoleName().IsMatch(text);
+
+  /// <summary>
+  /// Menu or banner text: a run of sixteen capitals (menu items glued by OCR: "SPECIALNOTIFICATIONSON"; no spoken word
+  /// is that long), or only capitals
+  /// in two words or more with no sentence end. Shouted dialogue ends its sentence ("I. AM. RAGNARÖK.", "RAAAA!").
+  /// </summary>
+  private static bool IsCapitalsMenu(string text)
+  {
+    if (GluedCapitals().IsMatch(text) && !SentenceEnd().IsMatch(text.Trim()))
+    {
+      return true;
+    }
+
+    var words = WordPattern().Matches(text).Count(m => m.Value.Count(char.IsLetter) >= MinWordLetters);
+    return words >= MinWordsLeft && !text.Any(char.IsLower) && !SentenceEnd().IsMatch(text.Trim());
+  }
 
   /// <summary>
   /// A read worth protecting as a known line: it ends a sentence or has <see cref="MinDialogueWords"/> words. A bare
@@ -323,6 +344,9 @@ public static partial class InterfaceText
 
   [GeneratedRegex(@"[△○□✕◯⨯]")]
   private static partial Regex ButtonGlyph();
+
+  [GeneratedRegex(@"\p{Lu}{16,}")]
+  private static partial Regex GluedCapitals();
 
   [GeneratedRegex(@"\d+")]
   private static partial Regex NumberPattern();
