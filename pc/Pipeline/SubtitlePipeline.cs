@@ -67,6 +67,7 @@ public sealed class SubtitlePipeline
   private const double MinPartialShare = 0.3;
   private const long ReappearWindowMs = 3000;
   private const string FirstTextProvider = "first-text";
+  private const int MinRowLetters = 4;   // rows measured for the game's text size must hold a word, not specks
   private const string DraftProvider = "draft";   // "shown" rows: when the draft provider's text reached the TV
   private const int MissingFramesBeforeStatus = 10;   // ~1 s of captures without a picture
   private const int ReservedGameRows = 2;           // room kept for the game's subtitle: most games show up to two rows
@@ -215,7 +216,13 @@ public sealed class SubtitlePipeline
       if (lines.Count > 0)
       {
         await _server.SetTextBounds(StableBounds(ScreenBounds(lines, _userSettings.SubtitleRegion), lines));   // the TV places the Vietnamese by it
-        await _server.ReportGameRow(lines.Average(l => l.Bounds.Height) * _userSettings.SubtitleRegion.Height);   // "size after the game's text"
+        // "Size after the game's text": the tallest row that holds real words. Bright specks read as "II" (9 px in
+        // Hogwarts' duels) or a speaker name half lost to the white filter are not a subtitle row.
+        var textRows = lines.Where(l => IsWordRow(l.Text)).ToList();
+        if (textRows.Count > 0)
+        {
+          await _server.ReportGameRow(textRows.Max(l => l.Bounds.Height) * _userSettings.SubtitleRegion.Height);
+        }
       }
       isFresh = true;
       ocrMs = ocrWatch.ElapsedMilliseconds;
@@ -372,6 +379,10 @@ public sealed class SubtitlePipeline
     _candidateText = string.Empty;
     return "Đang dịch phụ đề";
   }
+
+  /// <summary>A row with at least <see cref="MinRowLetters"/> letters and one word of three letters or more.</summary>
+  private static bool IsWordRow(string text) =>
+    text.Count(char.IsLetter) >= MinRowLetters && text.Split(' ').Any(w => w.Count(char.IsLetter) >= 3);
 
   /// <summary>
   /// True when the last line read looks like part of a line still fading in: it starts with a small letter ("not

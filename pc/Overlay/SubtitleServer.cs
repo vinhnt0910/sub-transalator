@@ -58,6 +58,8 @@ public sealed class SubtitleServer : IAsyncDisposable
   private volatile bool _isShowingSubtitle;
   private const int BaseFontSize = 26;            // sp on the TV at 100% scale
   private const int GameRowSamples = 5;           // OCR reads of the subtitle a game's text size is measured from, once
+  private const double MinGameRow = 0.012;         // 13 px of 1080: smaller is a speck or a misread, not a subtitle row
+  private const double MaxGameRow = 0.08;          // 86 px of 1080: larger is a title card or two rows read as one
   private readonly List<double> _gameRows = [];
   private const double MinMoveShare = 0.008;      // smaller moves (OCR jitter, < 1% of the height) are not sent
   private readonly CancellationTokenSource _stop = new();
@@ -443,9 +445,9 @@ public sealed class SubtitleServer : IAsyncDisposable
   /// </summary>
   public Task ReportGameRow(double rowHeight)
   {
-    if (rowHeight <= 0 || _profile.SubtitleRowHeight is not null)
+    if (rowHeight < MinGameRow || rowHeight > MaxGameRow || _profile.SubtitleRowHeight is not null)
     {
-      return Task.CompletedTask;
+      return Task.CompletedTask;   // no subtitle is this small (unreadable) or this large: a misread, not a row
     }
 
     double median;
