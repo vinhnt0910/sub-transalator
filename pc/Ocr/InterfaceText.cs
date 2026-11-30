@@ -20,6 +20,7 @@ public static partial class InterfaceText
   private const int MinWordsLeft = 2;                // what is left after removing prompts must still be a sentence
   private const int MinPieceLetters = 5;             // "isee" (I see) or "emma" fit inside too many prompts
   private const int PieceLettersPerError = 4;        // a prompt piece may have one wrong letter in four
+  private const int MinDialogueWords = 3;
   private const int MinStatsNumbers = 2;             // "30%" and "372": two separate numbers
   private const double MinStatsDigitShare = 0.15;    // of letters and digits; "Give me 100 sen" has far fewer
 
@@ -72,7 +73,7 @@ public static partial class InterfaceText
       return string.Empty;   // a prompt ("TouchRemnan"), even when the game's text holds it too
     }
 
-    if (isKnownLine(text))
+    if (LooksLikeDialogue(text) && isKnownLine(text))
     {
       return text;           // "Sculptor?" or "I see." is dialogue, though it fits inside a prompt
     }
@@ -142,14 +143,22 @@ public static partial class InterfaceText
   /// </summary>
   public static bool IsSystemNotice(string text) => VietnameseLetter().IsMatch(text) || ConsoleName().IsMatch(text);
 
+  /// <summary>
+  /// A read worth protecting as a known line: it ends a sentence or has <see cref="MinDialogueWords"/> words. A bare
+  /// "mnant" or "Touch" may sit in the cache too (an earlier AI call on a misread), but it is not dialogue.
+  /// </summary>
+  private static bool LooksLikeDialogue(string text) =>
+    SentenceEnd().IsMatch(text.Trim()) || WordPattern().Matches(text).Count >= MinDialogueWords;
+
   /// <summary>True when the letter at <paramref name="index"/> opens a word (or a capital starts a glued one).</summary>
   private static bool StartsWord(string text, int index) =>
-    index == 0 || !char.IsLetterOrDigit(text[index - 1]) || char.IsUpper(text[index]) || char.IsDigit(text[index - 1]);
+    index == 0 || !char.IsLetterOrDigit(text[index - 1]) || char.IsDigit(text[index - 1])
+    || (char.IsUpper(text[index]) && char.IsLower(text[index - 1]));   // "TouchRemnant", not "DISPELLED"
 
   /// <summary>True when the letter at <paramref name="index"/> closes a word (a capital or digit may follow glued).</summary>
   private static bool EndsWord(string text, int index) =>
-    index == text.Length - 1 || !char.IsLetterOrDigit(text[index + 1]) || char.IsUpper(text[index + 1])
-    || char.IsDigit(text[index + 1]);
+    index == text.Length - 1 || !char.IsLetterOrDigit(text[index + 1]) || char.IsDigit(text[index + 1])
+    || (char.IsUpper(text[index + 1]) && char.IsLower(text[index]));
 
   /// <summary>
   /// The first stretch of <paramref name="compact"/> from <paramref name="start"/> that is close to

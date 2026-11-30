@@ -34,6 +34,7 @@ public sealed class TranslationCache
   private const double MaxDamagedGrowth = 3.0;      // the cached line has at most this many times the read's words
   private const int MaxDamagedCandidates = 20;
   private const int MaxDamagedWordFrequency = 3000; // words in more lines than this ("the", "you") do not pick candidates
+  private const int MinGluedKeyLength = 6;          // "youagain"; shorter letter runs could be several lines
   private const int MinClippedWords = 2;            // "our name" (your name?) still has a full word to check
   private const int MinClippedTailLength = 8;       // "ell" or "hat" fit too many lines
   private const int MaxClippedLetters = 3;          // "da" of "damn", "w" of "who"
@@ -42,6 +43,8 @@ public sealed class TranslationCache
   // Swapped as a whole when another profile is selected; a lookup racing the swap simply misses.
   private volatile ConcurrentDictionary<string, string> _entries = new();
   private volatile ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _wordIndex = new();
+  // Keys without spaces -> key, for reads where OCR glued words ("Youagain?" for "You again?").
+  private volatile ConcurrentDictionary<string, string> _gluedIndex = new();
   private volatile string _filePath;
   private readonly string _folder;
   private readonly double _fuzzySimilarity;
@@ -61,6 +64,7 @@ public sealed class TranslationCache
     Directory.CreateDirectory(Path.Combine(_folder, ProfileFolderName));
     _filePath = PathFor(profile.Current);
     (_entries, _wordIndex) = Load(_filePath);
+    _gluedIndex = GluedIndex(_entries);
     profile.Changed += OnProfileChanged;
   }
 
@@ -96,6 +100,12 @@ public sealed class TranslationCache
     if (_entries.TryGetValue(key, out var found))
     {
       return found;
+    }
+
+    if (key.Length >= MinGluedKeyLength && _gluedIndex.TryGetValue(key.Replace(" ", string.Empty), out var glued)
+      && _entries.TryGetValue(glued, out found))
+    {
+      return found;   // the same letters with the spaces OCR lost
     }
 
     if (IsSentencePiece(english) && TryGetWhole(english, key, out var whole))
@@ -258,6 +268,7 @@ public sealed class TranslationCache
     if (_entries.TryAdd(key, vietnamese))
     {
       Index(key);
+      _gluedIndex.TryAdd(key.Replace(" ", string.Empty), key);
     }
     else
     {
@@ -338,6 +349,7 @@ public sealed class TranslationCache
 
         Interlocked.Exchange(ref _unsavedChanges, 0);
         _filePath = path;
+        _gluedIndex = GluedIndex(entries);
         _wordIndex = wordIndex;
         _entries = entries;
       }
@@ -445,6 +457,17 @@ public sealed class TranslationCache
   }
 
   private void Index(string key) => Index(_wordIndex, key);
+
+  private static ConcurrentDictionary<string, string> GluedIndex(ConcurrentDictionary<string, string> entries)
+  {
+    var index = new ConcurrentDictionary<string, string>();
+    foreach (var key in entries.Keys)
+    {
+      index.TryAdd(key.Replace(" ", string.Empty), key);
+    }
+
+    return index;
+  }
 
   private static void Index(ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> wordIndex, string key)
   {
