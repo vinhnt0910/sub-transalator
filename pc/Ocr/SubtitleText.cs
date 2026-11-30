@@ -34,6 +34,16 @@ public static partial class SubtitleText
       segments.RemoveAt(0);   // "Dwarven Steel" (an item pick-up) read before "Atreus: Maybe..."
     }
 
+    // The same row read twice ("Natsai Onai: Watch this- Natsai Onai: Watch this-": the line fading out above its
+    // own replacement, or a row read again across the region) is one line.
+    for (var i = segments.Count - 1; i > 0; i--)
+    {
+      if (CacheKey(segments[i].ToString()) == CacheKey(segments[i - 1].ToString()))
+      {
+        segments.RemoveAt(i);
+      }
+    }
+
     return Clean(string.Join(' ', segments));
   }
 

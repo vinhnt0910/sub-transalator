@@ -434,10 +434,20 @@ public sealed class SubtitlePipeline
       return;
     }
 
+    // With roll-up line changes the TV keeps the shown line above the new one itself: the new speaker's part alone is
+    // the next line, not appended to the old one (that showed the same text twice).
+    if (IsRollUp())
+    {
+      prefix = string.Empty;
+    }
+
     var line = new PendingLine(text, prefix, Interlocked.Increment(ref _latestRequest), ocrMs, Environment.TickCount64);
     Interlocked.Exchange(ref _lastAiAtMs, line.StartedAtMs);
     _ = TranslateAndShow(prompts, line, cancellationToken);
   }
+
+  /// <summary>True when the TV rolls lines up (the default; "slide" is the name it had in 1.0.2).</summary>
+  private bool IsRollUp() => _userSettings.TvStyle.Transition is TvStyleOptions.DefaultTransition or "slide";
 
   /// <summary>
   /// When the screen shows the shown line plus a new one below it (another speaker), only the new part is
@@ -724,7 +734,7 @@ public sealed class SubtitlePipeline
   /// </summary>
   private async Task ShowRefined(PendingLine line, string speaker, string vietnamese)
   {
-    if (!_isShowing || Interlocked.Read(ref _lastShownRequest) != line.RequestId || _shownSource != line.ScreenText
+    if (!_settings.ShowRefinedOnScreen || !_isShowing || Interlocked.Read(ref _lastShownRequest) != line.RequestId || _shownSource != line.ScreenText
       || Environment.TickCount64 - Interlocked.Read(ref _shownAtMs) > RefineShowWithinMs)
     {
       return;   // the screen moved on, or the player is already reading: only remembered for next time

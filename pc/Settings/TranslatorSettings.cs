@@ -179,6 +179,12 @@ public sealed class TranslatorSettings
   /// </summary>
   public bool RefineInBackground { get; set; } = true;
 
+  /// <summary>
+  /// Let a background refinement replace the draft on the TV (within a second, when clearly different). Off: the
+  /// player saw lines rewritten right after they appeared; the refinement is still remembered for next time.
+  /// </summary>
+  public bool ShowRefinedOnScreen { get; set; }
+
   /// <summary>Providers to try in order; the first one with an API key set and a successful reply wins.</summary>
   public List<string> ProviderOrder { get; set; } = [ProviderNames.Claude, ProviderNames.Groq, ProviderNames.Gemini];
 
