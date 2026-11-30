@@ -457,6 +457,15 @@ public sealed class SubtitlePipeline
   {
     var shownSource = _shownSource;
     var shownVietnamese = _shownVietnamese;
+    if (IsRollUp() && _lastText.Length > 0 && _lastText != shownSource)
+    {
+      // The next speaker's row can be read before the confirmed line's translation reached the TV ("Rookwood?" was
+      // shown 25 ms after "Rookwood? Professor Weasley: ..." was read, and both were translated as one line). With
+      // roll-up the TV keeps the earlier line itself, so the confirmed line is the one to cut off.
+      shownSource = _lastText;
+      shownVietnamese = string.Empty;
+    }
+
     var shownWords = shownSource.Split(' ', StringSplitOptions.RemoveEmptyEntries);
     var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
     if (shownWords.Length == 0 || words.Length <= shownWords.Length)

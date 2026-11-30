@@ -90,13 +90,41 @@ public static partial class SubtitleText
         continue;
       }
 
-      AddSegment(segments, speaker, before);
-      speaker = FormatName(label.Groups["name"].Value);
+      var (body, nameHead) = SplitNameHead(before);
+      AddSegment(segments, speaker, body);
+      speaker = FormatName((nameHead + " " + label.Groups["name"].Value).Trim());
       position = label.Index + label.Length;
     }
 
     AddSegment(segments, speaker, text[position..].Trim());
     return segments;
+  }
+
+  /// <summary>
+  /// A label in the middle matches only its last word, so "Rookwood? Professor Weasley: A rather..." gave the first
+  /// speaker "Rookwood? Professor" and the AI translated "Professor" too. Name words after the last sentence end belong
+  /// to the next label.
+  /// </summary>
+  private static (string Body, string NameHead) SplitNameHead(string before)
+  {
+    // A dash ends a cut-off line ("Watch this- Natsai Onai:") only before a space, not inside "Jean-Luc".
+    var end = before.Length - 1;
+    while (end >= 0 && !(before[end] is '.' or '?' or '!' or '…' or ')' or '–' or '—'
+      || (before[end] == '-' && end + 1 < before.Length && before[end + 1] == ' ')))
+    {
+      end--;
+    }
+
+    if (end < 0)
+    {
+      return (before, string.Empty);
+    }
+
+    var tail = before[(end + 1)..].Trim();
+    var words = tail.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    return words.Length is > 0 and <= MaxLeadingNameWords && IsLeadingNameWords(tail)
+      ? (before[..(end + 1)].Trim(), tail)
+      : (before, string.Empty);
   }
 
   private static void AddSegment(List<SpeakerSegment> segments, string speaker, string body)
