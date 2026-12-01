@@ -23,6 +23,9 @@ public sealed class SubtitlePipeline
   private readonly InterfaceLearner _interfaceLearner;
   private readonly ReadVote _vote;
   private readonly SubtitleBlock _block = new();
+  private const long NoTextRecordEveryMs = 2000;   // diagnosis: at most one "no-text" frame this often
+  private long _lastNoTextRecordMs;
+  private string _lastDroppedText = string.Empty;
   private readonly List<string> _candidateReads = [];   // every read of the pending line, uncorrected, for the vote
   private long _supersededBelow;   // translations of older requests were for a worse read of the same line: not shown
   private readonly SubtitleServer _server;
@@ -213,9 +216,12 @@ public sealed class SubtitlePipeline
       // Windows OCR finds the rows; the recognition model (when set up) reads them again from the unfiltered picture.
       using var filtered = SubtitleImageFilter.KeepWhiteText(frame, _settings.SubtitleUpscale,
         _translation.Profile.WhiteThreshold ?? _settings.SubtitleWhiteThreshold);   // pale or grey game text needs less
-      var lines = OcrRows.WithoutEdgeCut(OcrRows.WithoutStrayLabels(await _ocr.Read(filtered ?? frame)));   // "Hacksilver" pick-ups beside the subtitle
+      var found = await _ocr.Read(filtered ?? frame);
+      var lines = OcrRows.WithoutEdgeCut(OcrRows.WithoutStrayLabels(found));   // "Hacksilver" pick-ups beside the subtitle
       var profile = _translation.Profile;
+      var unblocked = lines;
       lines = _block.Keep(lines, profile.SubtitleAxis, profile.Current, Environment.TickCount64);   // map labels, quest notices
+      RecordDropped(frame, found, unblocked, lines);
       text = SubtitleText.FromLines(_recognizer.IsAvailable && lines.Count > 0 ? _recognizer.ReadRows(frame, lines) : lines);
       if (lines.Count > 0)
       {
@@ -423,6 +429,35 @@ public sealed class SubtitlePipeline
     var startsSmall = first.Length > 0 && char.IsLower(first[0]);
     var endsOpen = !LineEndings.Contains(last[^1]);
     return startsSmall || endsOpen;
+  }
+
+  /// <summary>
+  /// Diagnosis (with RecordOcr): saves frames whose rows the row filters removed, and now and then a changed frame where
+  /// Windows OCR found nothing, so text lost before reading (in fights: "text on screen, nothing translated") can be
+  /// traced to the filter or to OCR.
+  /// </summary>
+  private void RecordDropped(System.Drawing.Bitmap frame, IReadOnlyList<OcrLine> found, IReadOnlyList<OcrLine> afterRows, IReadOnlyList<OcrLine> afterBlock)
+  {
+    var now = Environment.TickCount64;
+    if (found.Count == 0)
+    {
+      if (now - _lastNoTextRecordMs >= NoTextRecordEveryMs)
+      {
+        _lastNoTextRecordMs = now;
+        _recorder.Record(frame, string.Empty, "no-text");
+      }
+
+      return;
+    }
+
+    var dropped = found.Except(afterRows).Select(l => "edge/stray:" + l.Text)
+      .Concat(afterRows.Except(afterBlock).Select(l => "position:" + l.Text)).ToList();
+    var text = string.Join(" | ", dropped);
+    if (dropped.Count > 0 && text != _lastDroppedText)
+    {
+      _lastDroppedText = text;
+      _recorder.Record(frame, text, "dropped-rows");
+    }
   }
 
   private void Record(System.Drawing.Bitmap frame, string text, bool isFresh, string decision)

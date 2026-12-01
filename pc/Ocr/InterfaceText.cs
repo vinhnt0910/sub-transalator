@@ -21,6 +21,8 @@ public static partial class InterfaceText
   private const int MinPieceLetters = 5;             // "isee" (I see) or "emma" fit inside too many prompts
   private const int PieceLettersPerError = 4;        // a prompt piece may have one wrong letter in four
   private const int MinDialogueWords = 3;
+  private const int MaxPromptWords = 4;              // "Stop hugging wall": button prompts are a few words
+  private const int MaxButtonPasses = 3;
   private const int MinStatsNumbers = 2;             // "30%" and "372": two separate numbers
   private const double MinStatsDigitShare = 0.15;    // of letters and digits; "Give me 100 sen" has far fewer
 
@@ -64,6 +66,34 @@ public static partial class InterfaceText
     if (IsSystemNotice(text))
     {
       return string.Empty;
+    }
+
+    // PlayStation button prompts: "X:OK O:Close", "L1:Die R1:Resurrect", or "△: Ledge Hang" whose button OCR lost
+    // (": Hug wall"). They come before the known-line check: a game's own text holds its prompts too.
+    if (IsButtonPrompt(text))
+    {
+      return string.Empty;
+    }
+
+    var withoutButtons = text;
+    for (var pass = 0; pass < MaxButtonPasses; pass++)
+    {
+      var next = ButtonAction().Replace(withoutButtons, " ");   // glued pairs come off one by one: ":OKO:Close"
+      if (next == withoutButtons)
+      {
+        break;
+      }
+
+      withoutButtons = next;
+    }
+
+    if (withoutButtons.Length != text.Length)
+    {
+      text = Spaces().Replace(withoutButtons, " ").Trim();   // "Ask what year it is X:OK O:Close" keeps its sentence
+      if (WordPattern().Matches(text).Count(m => m.Value.Count(char.IsLetter) >= MinWordLetters) < MinWordsLeft)
+      {
+        return string.Empty;
+      }
     }
 
     IReadOnlyList<string> phrases = [.. gamePhrases, .. SystemPhrases];
@@ -157,6 +187,18 @@ public static partial class InterfaceText
   /// letters (or the word "PS5") in an English game's subtitle mean it is not the game talking.
   /// </summary>
   public static bool IsSystemNotice(string text) => VietnameseLetter().IsMatch(text) || ConsoleName().IsMatch(text);
+
+  /// <summary>
+  /// A short read that starts with a colon (the button before it was not read: ": Hug wall", "：Stop hugging wall") or
+  /// with a button name and a colon ("R1: Resurrect"). Dialogue never starts with a colon, and a speaker label keeps
+  /// its name.
+  /// </summary>
+  private static bool IsButtonPrompt(string text)
+  {
+    var trimmed = text.TrimStart(' ', '•', '-', '.');
+    var startsWithButton = trimmed.StartsWith(':') || trimmed.StartsWith('：') || LeadingButton().IsMatch(trimmed);
+    return startsWithButton && WordPattern().Matches(trimmed).Count <= MaxPromptWords;
+  }
 
   /// <summary>
   /// Menu or banner text: a run of sixteen capitals (menu items glued by OCR: "SPECIALNOTIFICATIONSON"; no spoken word
@@ -344,6 +386,16 @@ public static partial class InterfaceText
 
   [GeneratedRegex(@"[△○□✕◯⨯]")]
   private static partial Regex ButtonGlyph();
+
+  // A button and its action: "X:OK", "O:Close", "R1:Resurrect", "L1 : Die" (OCR reads ○ as O, ✕ as X).
+  // Also a colon glued to the action after a lost button: "Ask what year it is X:OKO:Close".
+  // L1/R1 may lose its letter and glue to the action before it ("Die1:Resurrect"); a colon after a space starts an
+  // action whose button was lost (speaker labels keep the colon on the name).
+  [GeneratedRegex(@"(?<!\p{N})[LR]?[123]\s?[:：]\s?\p{L}+|(?<![\p{L}\p{N}])[XO△○□✕◯×&]\s?[:：]\s?\p{L}+|(?<=^|\s)[:：]\s?\p{Lu}\p{L}*")]
+  private static partial Regex ButtonAction();
+
+  [GeneratedRegex(@"^(?:[LR]?[123]|\p{Lu}|[△○□✕◯×&])\s?[:：]")]
+  private static partial Regex LeadingButton();
 
   [GeneratedRegex(@"\p{Lu}{16,}")]
   private static partial Regex GluedCapitals();

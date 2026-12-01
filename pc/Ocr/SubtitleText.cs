@@ -164,7 +164,7 @@ public static partial class SubtitleText
     // "Professor Fig:Lumos!" – OCR drops the space after a speaker label, and the label was then not split off.
     // Full-width brackets ("(Wheeze...）") come from the recognition model's Chinese-capable alphabet.
     var collapsed = GluedLabel().Replace(FixBrokenK(Whitespace().Replace(text, " ").Trim()), ": ")
-      .Replace('（', '(').Replace('）', ')');
+      .Replace('（', '(').Replace('）', ')').Replace('：', ':').Replace('！', '!').Replace('？', '?');
     // Sentence punctuation does not count against the letters: Sekiro writes "Wolf... I'm... sorry..." and 283 of its
     // real lines were dropped as noise. Digits and stray symbols ("/7fa!", "|=-") still do.
     var letters = collapsed.Count(char.IsLetter);
