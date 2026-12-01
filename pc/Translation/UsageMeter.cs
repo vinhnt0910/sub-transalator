@@ -113,6 +113,10 @@ public sealed class UsageMeter
   public void RecordTiming(string provider, long elapsedMs, CallOutcome outcome) =>
     Append("timing", provider, $"{elapsedMs}\t{outcome}", string.Empty);
 
+  /// <summary>Records a minute's summary of one frame step's time in milliseconds (see Pipeline.StageTimes).</summary>
+  public void RecordStage(string stage, int count, double medianMs, double p90Ms, double maxMs) =>
+    Append("stage", stage, string.Create(CultureInfo.InvariantCulture, $"{count}\t{medianMs:0.00}\t{p90Ms:0.00}\t{maxMs:0.00}"), string.Empty);
+
   /// <summary>Records a live line an AI translated; tells whether it repeats an earlier line misread by OCR.</summary>
   public void RecordLine(string text, string provider)
   {

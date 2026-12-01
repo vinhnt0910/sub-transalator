@@ -24,6 +24,8 @@ public sealed class OnnxTextRecognizer : IDisposable
   private const int InputHeight = 48;
   private const double VerticalPadShare = 0.25;   // of the row height, so tall letters are not cut
   private const int MinCropPixels = 4;
+  private const string SentenceEnders = ".!?…\"'”’)-–—";
+  private const int CpuWidthStep = 32;           // on the CPU a row is read at its width rounded up to this
   private const string ModelFile = "inference.onnx";
   private const string DictionaryFile = "inference.yml";
   private const double RegionCenter = 0.5;          // subtitles are centred in the drawn region
@@ -41,6 +43,7 @@ public sealed class OnnxTextRecognizer : IDisposable
   private readonly bool _isWideRows;
   private readonly double _sidePad;
   private bool _isCpuFallback;
+  private readonly bool _isCpu;
   private SessionOptions? _options;
 
   /// <summary>Constructor: loads the model named by <see cref="TranslatorSettings.RecognizerModel"/>, if any.</summary>
@@ -69,6 +72,7 @@ public sealed class OnnxTextRecognizer : IDisposable
     _session = CreateSession(modelPath, settings.RecognizerDevice, logger);
     _inputName = _session?.InputMetadata.Keys.First() ?? string.Empty;
     Device = _session is null ? string.Empty : settings.RecognizerDevice >= 0 && !_isCpuFallback ? $"GPU {settings.RecognizerDevice}" : "CPU";
+    _isCpu = settings.RecognizerDevice < 0 || _isCpuFallback;
   }
 
   /// <summary>True when the model loaded and <see cref="ReadRows"/> uses it.</summary>
@@ -86,26 +90,23 @@ public sealed class OnnxTextRecognizer : IDisposable
     var result = new List<OcrLine>();
     var rows = OcrRows.Group(windowsLines);
     (double Left, double Right)? block = _isWideRows && rows.Count > 0 ? SubtitleBlock(rows) : null;
-    foreach (var row in rows)
+    for (var index = 0; index < rows.Count; index++)
     {
-      var bounds = OcrRows.Bounds(row);
-      var text = string.Empty;
-      if (block is { } span && IsShortOfBlock(bounds, span, frame))
+      var bounds = OcrRows.Bounds(rows[index]);
+      var text = Read(frame, bounds);
+      if (block is { } span && IsShortOfBlock(bounds, span, frame) && LooksCut(text, index == 0, index == rows.Count - 1))
       {
         // Part of the row may sit over a bright background Windows OCR could not see: read the whole block width and
-        // keep it only when it holds what Windows OCR found there plus more, so a good read is never replaced by a
-        // worse one. One model run per row either way unless the wide read is refused.
+        // keep it only when it holds the narrow read plus more, so a good read is never replaced by a worse one. Only
+        // a read that looks cut is read again: reading every short row wide too tripled the time (Hogwarts 35 -> 101
+        // ms a frame) for no more exact lines, since most short rows are just the last row of a sentence.
         var wide = new NormalizedRect { X = span.Left, Y = bounds.Y, Width = span.Right - span.Left, Height = bounds.Height };
         var wideText = Read(frame, wide);
-        if (Extends(wideText, string.Join(' ', row.Select(l => l.Text))))
+        var narrow = text.Length > 0 ? text : string.Join(' ', rows[index].Select(l => l.Text));   // nothing read: what Windows OCR saw
+        if (Extends(wideText, narrow))
         {
           (text, bounds) = (wideText, wide);
         }
-      }
-
-      if (text.Length == 0)
-      {
-        text = Read(frame, bounds);
       }
 
       if (text.Length > 0)
@@ -115,6 +116,23 @@ public sealed class OnnxTextRecognizer : IDisposable
     }
 
     return result;
+  }
+
+  /// <summary>
+  /// True when a read looks cut off: the first row does not start a sentence (a small letter: "hat is it?") or the last
+  /// row does not end one ("Freya: Not quite, we"). Inner rows of a block start and end mid-sentence by design.
+  /// </summary>
+  private static bool LooksCut(string text, bool isFirstRow, bool isLastRow)
+  {
+    var trimmed = text.Trim().TrimStart('"', '\'', '“', '‘', '.', '…', '(', '-', '–', '—', ' ');
+    if (trimmed.Length == 0)
+    {
+      return true;
+    }
+
+    var cutStart = isFirstRow && !char.IsUpper(trimmed[0]) && !char.IsDigit(trimmed[0]);
+    var cutEnd = isLastRow && !SentenceEnders.Contains(trimmed[^1]);
+    return cutStart || cutEnd;
   }
 
   /// <summary>True when the row leaves more than a few letters' width of the subtitle block empty on either side.</summary>
@@ -188,7 +206,11 @@ public sealed class OnnxTextRecognizer : IDisposable
     }
 
     var width = Math.Max(MinCropPixels, (int)Math.Round((double)(x1 - x0) * InputHeight / (y1 - y0)));
-    var bucket = _widthBuckets.FirstOrDefault(b => b >= width, _widthBuckets[^1]);
+    // The GPU compiles each input shape once, so it gets a few fixed widths; the CPU has no such cost and reads the
+    // row at its own width (rounded up a little), not padded to the next bucket.
+    var bucket = _isCpu
+      ? Math.Min(_widthBuckets[^1], (width + CpuWidthStep - 1) / CpuWidthStep * CpuWidthStep)
+      : _widthBuckets.FirstOrDefault(b => b >= width, _widthBuckets[^1]);
     width = Math.Min(width, bucket);
     var tensor = ToTensor(frame, new Rectangle(x0, y0, x1 - x0, y1 - y0), width, bucket);
     using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);

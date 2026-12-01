@@ -23,6 +23,7 @@ public static partial class InterfaceText
   private const int MinDialogueWords = 3;
   private const int MaxPromptWords = 4;              // "Stop hugging wall": button prompts are a few words
   private const int MaxButtonPasses = 3;
+  private const int MaxStackRow = 256;               // distance rows up to this long live on the stack
   private const int MinStatsNumbers = 2;             // "30%" and "372": two separate numbers
   private const double MinStatsDigitShare = 0.15;    // of letters and digits; "Give me 100 sen" has far fewer
 
@@ -96,9 +97,10 @@ public static partial class InterfaceText
       }
     }
 
-    IReadOnlyList<string> phrases = [.. gamePhrases, .. SystemPhrases];
+    // Each phrase is compacted once per read ("Touch Remnant" -> "touchremnant").
+    IReadOnlyList<string> targets = [.. gamePhrases.Concat(SystemPhrases).Select(p => Compact(p).Letters)];
     var (compact, positions) = Compact(text);
-    if (IsWholePhrase(compact, phrases))
+    if (IsWholePhrase(compact, targets))
     {
       return string.Empty;   // a prompt ("TouchRemnan"), even when the game's text holds it too
     }
@@ -128,16 +130,15 @@ public static partial class InterfaceText
       return string.Empty;   // a settings menu or place banner: "FILMGRAINON RESETTODEFAULTS", "DERELICT LOST OUTPOST"
     }
 
-    if (IsPhrasePiece(compact, phrases))
+    if (IsPhrasePiece(compact, targets))
     {
       return string.Empty;   // a prompt read half faded in or out: "Touch", "mnant", "'s Idol"
     }
 
     var removed = new bool[compact.Length];
     var anyRemoved = false;
-    foreach (var phrase in phrases)
+    foreach (var target in targets)
     {
-      var target = Compact(phrase).Letters;
       if (target.Length < MinPhraseLetters)
       {
         continue;
@@ -246,6 +247,11 @@ public static partial class InterfaceText
     }
 
     var maxDistance = target.Length / PhraseLettersPerError;
+    if (!CanBeNear(compact, target, maxDistance))
+    {
+      return null;   // most phrases are nowhere near most lines: skip the letter-by-letter search
+    }
+
     for (var from = start; from + target.Length - LengthSlack <= compact.Length; from++)
     {
       if (removed[from])
@@ -278,9 +284,34 @@ public static partial class InterfaceText
     return null;
   }
 
+  /// <summary>
+  /// False when no stretch of <paramref name="compact"/> can be within <paramref name="maxDistance"/> edits of
+  /// <paramref name="target"/>: each edit breaks at most two of the target's letter pairs, so a near stretch holds at
+  /// least (pairs - 2 x edits) of them, and they all occur in the line (q-gram lemma).
+  /// </summary>
+  private static bool CanBeNear(string compact, string target, int maxDistance)
+  {
+    var needed = target.Length - 1 - (2 * maxDistance);
+    if (needed <= 0)
+    {
+      return true;
+    }
+
+    var found = 0;
+    for (var i = 0; i + 1 < target.Length; i++)
+    {
+      if (compact.AsSpan().IndexOf(target.AsSpan(i, 2)) >= 0 && ++found >= needed)
+      {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   /// <summary>True when the whole read is one interface phrase, allowing a few wrong letters.</summary>
-  private static bool IsWholePhrase(string compact, IReadOnlyList<string> phrases) =>
-    phrases.Select(p => Compact(p).Letters).Any(p => p.Length >= MinPhraseLetters
+  private static bool IsWholePhrase(string compact, IReadOnlyList<string> targets) =>
+    targets.Any(p => p.Length >= MinPhraseLetters
       && Math.Abs(p.Length - compact.Length) <= LengthSlack
       && Distance(compact.AsSpan(), p) <= p.Length / PhraseLettersPerError);
 
@@ -288,7 +319,7 @@ public static partial class InterfaceText
   /// True when the whole read is a piece of one interface phrase, allowing a wrong letter in every
   /// <see cref="PieceLettersPerError"/> ("ouchreman" inside "touchremnant").
   /// </summary>
-  private static bool IsPhrasePiece(string compact, IReadOnlyList<string> phrases)
+  private static bool IsPhrasePiece(string compact, IReadOnlyList<string> targets)
   {
     if (compact.Length < MinPieceLetters)
     {
@@ -296,8 +327,7 @@ public static partial class InterfaceText
     }
 
     var allowed = Math.Max(1, compact.Length / PieceLettersPerError);
-    return phrases.Select(p => Compact(p).Letters)
-      .Any(p => p.Length >= compact.Length - allowed && DistanceToPiece(compact, p) <= allowed);
+    return targets.Any(p => p.Length >= compact.Length - allowed && DistanceToPiece(compact, p) <= allowed);
   }
 
   /// <summary>Smallest edit distance between <paramref name="read"/> and any stretch of <paramref name="phrase"/>.</summary>
@@ -358,26 +388,29 @@ public static partial class InterfaceText
   /// <summary>Levenshtein distance.</summary>
   private static int Distance(ReadOnlySpan<char> a, string b)
   {
-    var previous = new int[b.Length + 1];
-    var current = new int[b.Length + 1];
-    for (var j = 0; j <= b.Length; j++)
+    // Two rows in one buffer, on the stack for phrase-sized strings: this runs thousands of times per read.
+    var width = b.Length + 1;
+    Span<int> rows = width <= MaxStackRow ? stackalloc int[2 * width] : new int[2 * width];
+    var previous = 0;
+    var current = width;
+    for (var j = 0; j < width; j++)
     {
-      previous[j] = j;
+      rows[j] = j;
     }
 
     for (var i = 1; i <= a.Length; i++)
     {
-      current[0] = i;
-      for (var j = 1; j <= b.Length; j++)
+      rows[current] = i;
+      for (var j = 1; j < width; j++)
       {
         var cost = a[i - 1] == b[j - 1] ? 0 : 1;
-        current[j] = Math.Min(Math.Min(previous[j] + 1, current[j - 1] + 1), previous[j - 1] + cost);
+        rows[current + j] = Math.Min(Math.Min(rows[previous + j] + 1, rows[current + j - 1] + 1), rows[previous + j - 1] + cost);
       }
 
       (previous, current) = (current, previous);
     }
 
-    return previous[b.Length];
+    return rows[previous + b.Length];
   }
 
   // Letters only Vietnamese uses. Acute accents (á é í ó ú) are left out: English game names have them ("Mímir").
@@ -391,7 +424,9 @@ public static partial class InterfaceText
   // Also a colon glued to the action after a lost button: "Ask what year it is X:OKO:Close".
   // L1/R1 may lose its letter and glue to the action before it ("Die1:Resurrect"); a colon after a space starts an
   // action whose button was lost (speaker labels keep the colon on the name).
-  [GeneratedRegex(@"(?<!\p{N})[LR]?[123]\s?[:：]\s?\p{L}+|(?<![\p{L}\p{N}])[XO△○□✕◯×&]\s?[:：]\s?\p{L}+|(?<=^|\s)[:：]\s?\p{Lu}\p{L}*")]
+  // A bare digit counts only glued to a letter ("Die1:"), so "Step 2: Find" stays; a lost button's ": Close" only at
+  // the end of the read, so a spaced speaker label ("Kratos : Boy, listen.") keeps its first word.
+  [GeneratedRegex(@"(?:(?<![\p{L}\p{N}])[LR][123]|(?<=\p{L})[123])\s?[:：]\s?\p{L}+|(?<![\p{L}\p{N}])[XO△○□✕◯×&]\s?[:：]\s?\p{L}+|(?<=^|\s)(?:[:：]\s?\p{Lu}\p{L}*)+\s*$")]
   private static partial Regex ButtonAction();
 
   [GeneratedRegex(@"^(?:[LR]?[123]|\p{Lu}|[△○□✕◯×&])\s?[:：]")]

@@ -39,7 +39,9 @@ public sealed class SubtitleBlock
     }
 
     var rows = OcrRows.Group(lines);
-    var widest = rows.Select(OcrRows.Bounds).OrderByDescending(b => b.Width).FirstOrDefault();
+    // The axis is measured on whole rows only: a row whose first letter the white filter lost ("hat is it?") sits
+    // off centre, and taught Sekiro an axis 0.06 too far right.
+    var widest = rows.Where(StartsWithCapital).Select(OcrRows.Bounds).OrderByDescending(b => b.Width).FirstOrDefault();
     _lastWidestCenter = widest is not null && widest.Width >= MinSampleWidth ? widest.X + (widest.Width / 2) : null;
     if (axis is not { } center || rows.Count == 0)
     {
@@ -75,6 +77,12 @@ public sealed class SubtitleBlock
     var sorted = _samples.Order().ToList();
     _samples.Clear();
     return sorted[sorted.Count / 2];
+  }
+
+  private static bool StartsWithCapital(IReadOnlyList<OcrLine> row)
+  {
+    var text = row[0].Text.TrimStart('"', '\'', '“', '‘', '.', '…', '(', '-', ' ');
+    return text.Length > 0 && char.IsUpper(text[0]);
   }
 
   private static double Center(IReadOnlyList<OcrLine> row)

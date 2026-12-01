@@ -23,9 +23,13 @@ public sealed class SubtitlePipeline
   private readonly InterfaceLearner _interfaceLearner;
   private readonly ReadVote _vote;
   private readonly SubtitleBlock _block = new();
-  private const long NoTextRecordEveryMs = 2000;   // diagnosis: at most one "no-text" frame this often
+  private readonly StageTimes _stages;
   private long _lastNoTextRecordMs;
+  private int _noTextRecords;
   private string _lastDroppedText = string.Empty;
+  private string? _lastFilterKey;
+  private string _lastFilterOutput = string.Empty;
+  private bool _lastFilterIsNonsense;
   private readonly List<string> _candidateReads = [];   // every read of the pending line, uncorrected, for the vote
   private long _supersededBelow;   // translations of older requests were for a worse read of the same line: not shown
   private readonly SubtitleServer _server;
@@ -83,10 +87,21 @@ public sealed class SubtitlePipeline
   private const string PartialTv = "partial";   // "tv" rows: every text sent to the TV, to trace display glitches
   private const string FinalTv = "final";
   private const string RefinedTv = "refined";
-  private const long RefineShowWithinMs = 1000;   // later than this a better translation would rewrite text being read   // the preferred provider's better translation replaced the draft
+  private const long RefineShowWithinMs = 1000;   // later than this a better translation would rewrite text being read
+  private const long NoTextRecordEveryMs = 2000;  // diagnosis: at most one "no-text" frame this often...
+  private const int MaxNoTextRecords = 200;       // ...and this many a run
+  // "stage" rows in the usage log: time of each step of a frame (see StageTimes).
+  private const string StageCapture = "capture";
+  private const string StageChange = "change-check";
+  private const string StageWhiteFilter = "white-filter";
+  private const string StageWindowsOcr = "windows-ocr";
+  private const string StageRows = "row-filters";
+  private const string StageRecognizer = "recognizer";
+  private const string StageTextFilters = "text-filters";
+  private const string StageTick = "frame-total";
   private const int MinFadingPartLength = 4;   // a fading speaker part keeps at least a word or two
   private const long UnlabeledWindowMs = 6000;  // how long after labelled dialogue an unlabelled sentence still counts
-  private const int MinUnlabeledWords = 4;   // "shown" rows for the first streamed words on the TV      // a line back on screen this soon after clearing is re-shown silently
+  private const int MinUnlabeledWords = 4;
   private int _emptyFrames;
   private int _missingFrames;
   private (double Bottom, double RowPitch)? _placeAnchor;   // where the game's subtitle sits, in screen fractions
@@ -101,6 +116,7 @@ public sealed class SubtitlePipeline
     _ocr = dependencies.Ocr;
     _translation = dependencies.Translation;
     _interfaceLearner = new InterfaceLearner(_translation.Profile);
+    _stages = new StageTimes(_translation.Usage.RecordStage);
     _vote = new ReadVote(EnglishVocabulary.LoadInBackground(
       System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ps5SubTranslator")));
     _server = dependencies.Server;
@@ -196,7 +212,22 @@ public sealed class SubtitlePipeline
 
   private async Task<string> Tick(CancellationToken cancellationToken)
   {
+    _stages.ReportIfDue();
+    var tickStart = StageTimes.Start();
+    try
+    {
+      return await ReadFrame(tickStart, cancellationToken);
+    }
+    finally
+    {
+      _stages.Stop(StageTick, tickStart);   // every frame, also the ones that end early
+    }
+  }
+
+  private async Task<string> ReadFrame(long tickStart, CancellationToken cancellationToken)
+  {
     using var frame = await _capture.CaptureRegion(_userSettings.SubtitleRegion);
+    var stageStart = _stages.Stop(StageCapture, tickStart);
     if (frame is null)
     {
       // One missed frame (read while the bridge was writing it) is not a lost picture: say so only when it lasts.
@@ -210,19 +241,25 @@ public sealed class SubtitlePipeline
     string text;
     long ocrMs = 0;
     var isFresh = false;
-    if (_changeDetector.HasChanged(frame, _translation.Profile.WhiteThreshold ?? _settings.SubtitleWhiteThreshold))
+    var hasChanged = _changeDetector.HasChanged(frame, _translation.Profile.WhiteThreshold ?? _settings.SubtitleWhiteThreshold);
+    stageStart = _stages.Stop(StageChange, stageStart);
+    if (hasChanged)
     {
       var ocrWatch = Stopwatch.StartNew();
       // Windows OCR finds the rows; the recognition model (when set up) reads them again from the unfiltered picture.
       using var filtered = SubtitleImageFilter.KeepWhiteText(frame, _settings.SubtitleUpscale,
         _translation.Profile.WhiteThreshold ?? _settings.SubtitleWhiteThreshold);   // pale or grey game text needs less
+      stageStart = _stages.Stop(StageWhiteFilter, stageStart);
       var found = await _ocr.Read(filtered ?? frame);
+      stageStart = _stages.Stop(StageWindowsOcr, stageStart);
       var lines = OcrRows.WithoutEdgeCut(OcrRows.WithoutStrayLabels(found));   // "Hacksilver" pick-ups beside the subtitle
       var profile = _translation.Profile;
       var unblocked = lines;
       lines = _block.Keep(lines, profile.SubtitleAxis, profile.Current, Environment.TickCount64);   // map labels, quest notices
       RecordDropped(frame, found, unblocked, lines);
+      stageStart = _stages.Stop(StageRows, stageStart);
       text = SubtitleText.FromLines(_recognizer.IsAvailable && lines.Count > 0 ? _recognizer.ReadRows(frame, lines) : lines);
+      stageStart = _stages.Stop(StageRecognizer, stageStart);
       if (lines.Count > 0)
       {
         await _server.SetTextBounds(StableBounds(ScreenBounds(lines, _userSettings.SubtitleRegion), lines));   // the TV places the Vietnamese by it
@@ -250,9 +287,20 @@ public sealed class SubtitlePipeline
 
     // Button prompts, quick item names and PS5 notifications inside the region are not dialogue: they count as an
     // empty frame, so they are never translated and the shown line still clears.
-    var withoutInterface = text.Length == 0
-      ? text
-      : InterfaceText.Strip(text, _translation.Profile.IgnoreTexts, _translation.IsKnownLine);
+    // An unchanged picture repeats the pending read every frame: its filter result is reused, not worked out again,
+    // until the read, the game profile or its interface phrases (learned while playing) change.
+    var ignoreTexts = _translation.Profile.IgnoreTexts;
+    var filterKey = $"{_translation.Profile.Current}\n{ignoreTexts.Count}\n{text}";
+    if (filterKey != _lastFilterKey)
+    {
+      _lastFilterKey = filterKey;
+      _lastFilterOutput = text.Length == 0 ? text : InterfaceText.Strip(text, ignoreTexts, _translation.IsKnownLine);
+      _lastFilterIsNonsense = _lastFilterOutput.Length > 0
+        && _vote.IsNonsense(string.Join(' ', SubtitleText.SplitSegments(_lastFilterOutput).Select(s => s.Body)));
+      _stages.Stop(StageTextFilters, stageStart);
+    }
+
+    var withoutInterface = _lastFilterOutput;
     if (withoutInterface.Length == 0 && text.Length > 0)
     {
       Record(frame, text, isFresh, "interface");
@@ -268,7 +316,7 @@ public sealed class SubtitlePipeline
 
     // OCR noise (a line half faded, letters over snow) is neither translated nor taken as an empty frame: the shown line
     // stays, and the next clean read decides. The speaker label is left out of the check.
-    if (_vote.IsNonsense(string.Join(' ', SubtitleText.SplitSegments(text).Select(s => s.Body))))
+    if (_lastFilterIsNonsense)
     {
       Record(frame, text, isFresh, "nonsense");
       return "Đang dịch phụ đề";
@@ -441,9 +489,12 @@ public sealed class SubtitlePipeline
     var now = Environment.TickCount64;
     if (found.Count == 0)
     {
-      if (now - _lastNoTextRecordMs >= NoTextRecordEveryMs)
+      // Capped apart from the recorder's own limit: most of a play session has no text, and those frames must not
+      // use up the records meant for real reads.
+      if (now - _lastNoTextRecordMs >= NoTextRecordEveryMs && _noTextRecords < MaxNoTextRecords)
       {
         _lastNoTextRecordMs = now;
+        _noTextRecords++;
         _recorder.Record(frame, string.Empty, "no-text");
       }
 
@@ -507,6 +558,7 @@ public sealed class SubtitlePipeline
   {
     var shownSource = _shownSource;
     var shownVietnamese = _shownVietnamese;
+    var isConfirmedHead = false;
     if (IsRollUp() && _lastText.Length > 0 && _lastText != shownSource)
     {
       // The next speaker's row can be read before the confirmed line's translation reached the TV ("Rookwood?" was
@@ -514,6 +566,7 @@ public sealed class SubtitlePipeline
       // roll-up the TV keeps the earlier line itself, so the confirmed line is the one to cut off.
       shownSource = _lastText;
       shownVietnamese = string.Empty;
+      isConfirmedHead = true;
     }
 
     var shownWords = shownSource.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -524,8 +577,12 @@ public sealed class SubtitlePipeline
     }
 
     var head = string.Join(' ', words.Take(shownWords.Length));
-    return SubtitleText.Similarity(head, shownSource) >= _settings.SameTextSimilarity
-      ? (shownVietnamese, string.Join(' ', words.Skip(shownWords.Length)))
+    var part = string.Join(' ', words.Skip(shownWords.Length));
+    // Against a line not on the TV yet, only another speaker's row counts as a continuation: "What is it you want?"
+    // after "What is it?" is a new line of its own, not "you want?".
+    var isNewSpeaker = SubtitleText.SplitSegments(part).FirstOrDefault() is { Speaker.Length: > 0 };
+    return SubtitleText.Similarity(head, shownSource) >= _settings.SameTextSimilarity && (!isConfirmedHead || isNewSpeaker)
+      ? (shownVietnamese, part)
       : (string.Empty, text);
   }
 
