@@ -87,6 +87,7 @@ public sealed class SubtitlePipeline
   private const string PartialTv = "partial";   // "tv" rows: every text sent to the TV, to trace display glitches
   private const string FinalTv = "final";
   private const string RefinedTv = "refined";
+  private const string ClearedTv = "clear";      // the game cleared its line: shows how long the gaps between lines are
   private const long RefineShowWithinMs = 1000;   // later than this a better translation would rewrite text being read
   private const long NoTextRecordEveryMs = 2000;  // diagnosis: at most one "no-text" frame this often...
   private const int MaxNoTextRecords = 200;       // ...and this many a run
@@ -547,8 +548,8 @@ public sealed class SubtitlePipeline
     _ = TranslateAndShow(prompts, line, cancellationToken);
   }
 
-  /// <summary>True when the TV rolls lines up (the default; "slide" is the name it had in 1.0.2).</summary>
-  private bool IsRollUp() => _userSettings.TvStyle.Transition is TvStyleOptions.DefaultTransition or "slide";
+  /// <summary>True when the TV rolls lines up ("slide" is the name it had in 1.0.2).</summary>
+  private bool IsRollUp() => _userSettings.TvStyle.Transition is TvStyleOptions.RollUpTransition or "slide";
 
   /// <summary>
   /// When the screen shows the shown line plus a new one below it (another speaker), only the new part is
@@ -724,6 +725,7 @@ public sealed class SubtitlePipeline
       _clearedAtMs = Environment.TickCount64;
       _lastText = string.Empty;
       _shownSource = _shownVietnamese = string.Empty;   // the next line starts fresh, it does not continue this one
+      _translation.Usage.RecordTv(ClearedTv, string.Empty);
       await _server.SendClear();
     }
   }

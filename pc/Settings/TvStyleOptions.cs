@@ -17,15 +17,19 @@ public static class TvStyleOptions
     [("Trùng màu menu game", BoxColorMenu), ("Nền tối", "dark")];
 
   /// <summary>
-  /// Default <see cref="TvStyle.Transition"/>: roll-up, the line being read moves up into a smaller, dimmer previous
-  /// line while the new one fades in below it.
+  /// Default <see cref="TvStyle.Transition"/>: the next line replaces the shown one in place with a short cross-fade,
+  /// like film and game subtitles. Whole-line subtitles read more easily in place than scrolling (Ofcom, live-caption
+  /// studies), and text that does not move while it is read tires the eye less (Google's caption stability study).
   /// </summary>
-  public const string DefaultTransition = "rollup";
+  public const string DefaultTransition = "fade";
+
+  /// <summary>Roll-up: the line being read moves up into a smaller, dimmer previous line when the next one comes.</summary>
+  public const string RollUpTransition = "rollup";
 
   /// <summary>Line changes on the TV.</summary>
   public static readonly IReadOnlyList<(string Label, string Value)> Transitions =
-    [("Cuộn 2 dòng – câu trước thu nhỏ, mờ phía trên", DefaultTransition), ("Mờ dần tại chỗ – như phụ đề game", "fade"),
-     ("Hiện tức thì", "none")];
+    [("Thay tại chỗ – như phụ đề phim (khuyên dùng)", DefaultTransition),
+     ("Cuộn 2 dòng – câu trước thu nhỏ, mờ phía trên", RollUpTransition), ("Hiện tức thì", "none")];
 
   /// <summary>Default <see cref="TvStyle.ScalePercent"/>: the game's own subtitle size.</summary>
   public const int DefaultScale = 100;

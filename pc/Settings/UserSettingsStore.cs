@@ -181,7 +181,7 @@ public sealed class UserSettingsStore
 
         if (!TvStyleOptions.Transitions.Any(o => o.Value == TvStyle.Transition))
         {
-          TvStyle.Transition = TvStyleOptions.DefaultTransition;   // "slide" (1.0.2) became roll-up
+          TvStyle.Transition = TvStyle.Transition == "slide" ? TvStyleOptions.RollUpTransition : TvStyleOptions.DefaultTransition;   // "slide" (1.0.2) became roll-up
         }
 
         if (!TvStyleOptions.Scales.Any(o => o.Value == TvStyle.ScalePercent))

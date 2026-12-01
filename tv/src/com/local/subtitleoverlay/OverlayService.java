@@ -63,7 +63,8 @@ public class OverlayService extends Service {
     static final String KEY_SHARP = "sharp";              // 1: draw the subtitle at the panel's full resolution
     static final String DEFAULT_EDGE = "outline";
     static final String KEY_TRANSITION = "transition";    // line changes: "rollup", "fade" or "none"
-    static final String TRANSITION_ROLLUP = "rollup";   // the default; "slide" from 1.1 counts as roll-up too
+    static final String TRANSITION_ROLLUP = "rollup";   // "slide" from 1.1 counts as roll-up too
+    static final String TRANSITION_DEFAULT = "fade";
     static final String KEY_BOX_COLOR = "boxColor";       // screen translation boxes: "menu" (game's colours) or "dark"
     static final String BOX_COLOR_MENU = "menu";
     private static final float OUTLINE_SHARE = 0.10f;      // outline width, share of the text size
@@ -137,13 +138,31 @@ public class OverlayService extends Service {
 
     private boolean hasLiveSubtitle;
 
-    // Line changes. "rollup" (default): like roll-up captions, the line being read moves up into a smaller, dimmer
-    // "previous line" above the new one, which fades in where the eye already is; the line before that fades away.
-    // "fade": lines fade out and in where they are, like most games' own subtitles. A better translation of the same
-    // line fades in place; text that only grows (streamed, or a next speaker added below) changes without motion.
-    private static final int T_NONE = 0, T_IN = 1, T_SLIDE = 2, T_REFINE = 3, T_OUT = 4;
-    private static final long SLIDE_MS = 320, REFINE_MS = 220, OUT_MS = 240;
-    private static final int RISE_DP = 10;           // the new line rises this little as it fades in
+    // Line changes, after subtitle practice (Netflix timing guide, Ofcom, Google's live-caption stability study):
+    // the eye stays on one spot and text never moves while it is read. "fade" (default): the next line replaces the
+    // shown one in place, a short cross-fade (out faster than in), no motion. "rollup": the same, and the line being
+    // read moves up into a smaller, dimmer "previous line" once the next line comes (a cleared line only dims where it
+    // is). A line the game clears is held CHAIN_MS first: dialogue has short gaps, and a gap shorter than that is
+    // closed ("chaining") instead of blinking empty. Text that grows (streamed, or a next speaker added) keeps its top
+    // edge, so the words already read stay where they are; only the new part fades in.
+    private static final int T_NONE = 0, T_IN = 1, T_SLIDE = 2, T_REFINE = 3, T_OUT = 4, T_GROW = 5;
+    // A swap barely overlaps: the old line is mostly gone (out 100 ms) before the new one shows (in 160 ms from 60 ms),
+    // so two lines are never seen at once in different places.
+    private static final long IN_MS = 160, IN_DELAY_MS = 60, SWAP_OUT_MS = 100, REFINE_MS = 220, OUT_MS = 200,
+            ROLL_MS = 320, GROW_MS = 150;
+    private static final long CHAIN_MS = 700;        // a cleared line waits this long for the next one
+    // Sharp mode hands the line between two layers that reach the screen on their own: the 4K SurfaceView and the
+    // overlay window's GPU views. Clearing one in the same instant the other is drawn showed an empty frame or the old
+    // line again (a blink, like two lines swapping). Both layers now hold the same picture this long at each hand-over,
+    // and the animations wait for it.
+    private static final long LAYER_SWAP_MS = 50;
+    private long sharpHoldUntil;                     // uptime ms: until then the sharp layer keeps the line it shows
+    private long lag;                                // start delay of the running line change's animations
+    private final Runnable redrawSharpLater = this::redrawSharp;
+    private static final int RISE_DP = 10;           // in roll-up, the line before the previous one rises as it leaves
+    private final Runnable chainedClear = this::clearLine;
+    private boolean keepTop;                         // the shown line grows: its top edge stays put
+    private boolean leavingIsGrow;                   // leavingView holds the line under a growing card
     private static final int PREV_GAP_DP = 4;        // between the previous line and the current one
     private static final float PREV_SCALE = 0.72f;   // the previous line's size...
     private static final float PREV_ALPHA = 0.5f;    // ...and opacity
@@ -547,6 +566,13 @@ public class OverlayService extends Service {
             // Screen translation boxes can be anywhere: redraw the whole layer.
             now.union(0, 0, Math.round(root.getWidth() * sharpScale), Math.round(root.getHeight() * sharpScale));
         }
+        long untilHandOver = sharpHoldUntil - android.os.SystemClock.uptimeMillis();
+        if (!show && !showBoxes && untilHandOver > 0 && !lastSharpRect.isEmpty()) {
+            // The GPU picture of this line is not on screen yet: keep the sharp one until it is.
+            main.removeCallbacks(redrawSharpLater);
+            main.postDelayed(redrawSharpLater, untilHandOver);
+            return;
+        }
         android.graphics.Rect dirty = new android.graphics.Rect(now);
         dirty.union(lastSharpRect);
         if (dirty.isEmpty()) return;
@@ -657,7 +683,7 @@ public class OverlayService extends Service {
         changed |= putString(p, e, KEY_EDGE, msg.optString("edge", DEFAULT_EDGE));
         changed |= putInt(p, e, KEY_SHARP, msg.optBoolean("sharp", true) ? 1 : 0);
         changed |= putString(p, e, KEY_BOX_COLOR, msg.optString("boxColor", BOX_COLOR_MENU));
-        changed |= putString(p, e, KEY_TRANSITION, msg.optString("transition", TRANSITION_ROLLUP));
+        changed |= putString(p, e, KEY_TRANSITION, msg.optString("transition", TRANSITION_DEFAULT));
         if (changed) e.apply();
     }
 
@@ -760,8 +786,12 @@ public class OverlayService extends Service {
     }
 
     private void positionCard() {
-        // anchorY is the vertical centre of the subtitle as a fraction of screen height.
+        // anchorY is the vertical centre of a one-line subtitle as a fraction of screen height. The bottom edge is
+        // fixed there (a one-line subtitle sits on the bottom line, a longer one grows upwards), so lines of different
+        // lengths do not shift the text up and down; a line that grows keeps its top edge instead.
         card.post(() -> {
+            boolean keepsTop = keepTop && card.getVisibility() == View.VISIBLE;
+            keepTop = false;
             DisplayMetrics dm = getResources().getDisplayMetrics();
             int h = card.getHeight();
             int top;
@@ -778,8 +808,10 @@ public class OverlayService extends Service {
                 } else {
                     top = Math.round((gameTop + gameBottom) / 2f - h / 2f);   // on the cover, where the English was
                 }
+            } else if (keepsTop) {
+                top = cardTop;
             } else {
-                top = Math.round(dm.heightPixels * effectiveAnchorY() - h / 2f);
+                top = Math.round(dm.heightPixels * effectiveAnchorY() + oneLineCardHeight() / 2f) - h;
             }
             top = Math.max(dp(8), Math.min(top, dm.heightPixels - h - dp(16)));
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
@@ -795,10 +827,15 @@ public class OverlayService extends Service {
             if (kind != T_NONE) {
                 startTransition(kind);
             } else {
-                if (hasPrev) prevView.animate().translationY(prevTargetY()).setDuration(150).start();   // card grew
+                if (hasPrev) prevView.animate().translationY(prevTargetY()).setStartDelay(0).setDuration(150).start();   // card moved
                 redrawSharp();
             }
         });
+    }
+
+    /** Height of the card holding one line of Vietnamese and nothing else. */
+    private int oneLineCardHeight() {
+        return card.getPaddingTop() + card.getPaddingBottom() + viView.getLineHeight();
     }
 
     /** How the shown line changes into {@code vi} of game line {@code lineId} (see T_ constants). */
@@ -806,7 +843,7 @@ public class OverlayService extends Service {
         boolean isShown = card.getVisibility() == View.VISIBLE && !shownVi.isEmpty();
         if (!isShown) return T_IN;
         if (vi.equals(shownVi)) return T_NONE;
-        if (withoutEllipsis(vi).startsWith(withoutEllipsis(shownVi))) return T_NONE;   // the same text, growing
+        if (withoutEllipsis(vi).startsWith(withoutEllipsis(shownVi))) return T_GROW;   // the same text, growing
         if (lineId != 0 && lineId == shownLine) return T_REFINE;   // a draft or part replaced by the final text
         return T_SLIDE;
     }
@@ -872,9 +909,16 @@ public class OverlayService extends Service {
      * takes the card back when the change is over).
      */
     private void startTransition(int kind) {
-        String style = prefs(this).getString(KEY_TRANSITION, TRANSITION_ROLLUP);
+        String style = prefs(this).getString(KEY_TRANSITION, TRANSITION_DEFAULT);
         card.animate().cancel();
-        android.graphics.Bitmap old = (kind == T_SLIDE || kind == T_REFINE || kind == T_OUT) ? ghost : null;
+        if (leavingIsGrow) {
+            // A growth was still running: the line under the card goes now, the card covers it.
+            leavingIsGrow = false;
+            leavingView.animate().cancel();
+            leavingView.setVisibility(View.GONE);
+            leavingView.setImageBitmap(null);
+        }
+        android.graphics.Bitmap old = kind == T_IN ? null : ghost;
         ghost = null;
         if ("none".equals(style)) {
             leavingView.setVisibility(View.GONE);
@@ -883,58 +927,125 @@ public class OverlayService extends Service {
             return;
         }
         // Roll-up needs room above the line: not when the TV line sits just below the game's own subtitle.
-        boolean rolls = !"fade".equals(style) && !(cover != null && "below".equals(cover.optString("mode", "")));
-        long duration = scaled(kind == T_REFINE ? REFINE_MS : kind == T_OUT ? OUT_MS : SLIDE_MS);
+        boolean rolls = (TRANSITION_ROLLUP.equals(style) || "slide".equals(style))
+                && !(cover != null && "below".equals(cover.optString("mode", "")));
         android.view.animation.Interpolator ease = new android.view.animation.DecelerateInterpolator(1.6f);
-        float rise = dp(RISE_DP);
         animating = true;
-        // A line the game clears between two lines also rolls up (and waits PREV_HOLD_MS for the next one): dialogue
-        // has short gaps between lines, and fading the line out there meant the roll-up was rarely seen.
-        boolean rolled = (kind == T_SLIDE || kind == T_OUT) && rolls && old != null;
+        handOverToGpu();
+        lag = Math.max(0, sharpHoldUntil - android.os.SystemClock.uptimeMillis());
         main.removeCallbacks(dropHeldPrevious);
-        if (rolled) {
-            if (hasPrev) {
-                // The line before the previous one leaves, from where it is.
-                android.graphics.drawable.Drawable picture = prevView.getDrawable();
-                if (picture instanceof android.graphics.drawable.BitmapDrawable) {
-                    place(leavingView, ((android.graphics.drawable.BitmapDrawable) picture).getBitmap(), prevLeftMargin(), prevTop);
-                    copyTransform(prevView, leavingView);
-                    fadeAway(leavingView, duration, rise);
-                }
-            }
-            // The line being read moves up into the previous-line place, smaller and dimmer.
-            place(prevView, old, ghostLeft, ghostTop);
-            prevTop = ghostTop;
-            prevHeight = old.getHeight();
-            hasPrev = true;
-            prevView.animate().translationY(prevTargetY()).scaleX(PREV_SCALE).scaleY(PREV_SCALE).alpha(PREV_ALPHA)
-                    .setDuration(duration).setInterpolator(ease).start();
-        } else if (old != null) {
-            place(leavingView, old, ghostLeft, ghostTop);
-            fadeAway(leavingView, duration, kind == T_REFINE ? 0f : rise);
-            if (kind != T_REFINE) dropPrevious(duration);
-        } else if (kind == T_IN) {
-            if (rolls && hasPrev) {
-                // The next line after a gap: the held previous line moves to sit just above it.
-                prevView.animate().translationY(prevTargetY()).setDuration(duration).setInterpolator(ease).start();
-            } else {
-                dropPrevious(0);
-            }
-        }
         if (kind == T_OUT) {
-            if (rolled) {
+            long out = scaled(OUT_MS);
+            if (rolls && old != null) {
+                // No next line within CHAIN_MS: the line dims where it is and waits as the previous line; it moves
+                // up only when the next line comes, so a line change is one motion.
+                retireOldest(out);
+                holdAsPrevious(old);
+                prevView.animate().alpha(PREV_ALPHA).setStartDelay(lag).setDuration(out).setInterpolator(ease).start();
                 main.postDelayed(dropHeldPrevious, PREV_HOLD_MS);   // no next line soon: the conversation is over
             } else {
-                dropPrevious(duration);
+                if (old != null) {
+                    place(leavingView, old, ghostLeft, ghostTop);
+                    fadeAway(leavingView, out, 0f);
+                }
+                dropPrevious(out);
             }
-            card.postDelayed(this::finishTransition, duration);
+            card.postDelayed(this::finishTransition, lag + out);
             return;
         }
+        if (kind == T_GROW) {
+            // The words already read stay still (same top edge): the old picture stays under the card, fully drawn,
+            // while the card with the longer text fades in over it, so only the new part and the grown box appear.
+            if (old != null) {
+                place(leavingView, old, ghostLeft, ghostTop);
+                leavingIsGrow = true;
+            }
+            card.setAlpha(0f);
+            card.setTranslationY(0f);
+            card.animate().alpha(1f).setStartDelay(lag).setDuration(scaled(GROW_MS)).setInterpolator(ease)
+                    .withEndAction(this::finishGrow).start();
+            redrawSharp();
+            return;
+        }
+        long roll = scaled(ROLL_MS);
+        if (kind == T_SLIDE && rolls && old != null) {
+            // The line being read moves up into the previous-line place, smaller and dimmer.
+            retireOldest(roll);
+            holdAsPrevious(old);
+            movePreviousUp(roll, ease);
+        } else if (old != null) {
+            // In place: the old line fades out faster than the new one fades in, no motion.
+            long out = scaled(kind == T_REFINE ? REFINE_MS : SWAP_OUT_MS);
+            place(leavingView, old, ghostLeft, ghostTop);
+            fadeAway(leavingView, out, 0f);
+            if (kind != T_REFINE) dropPrevious(out);
+        } else if (rolls && hasPrev) {
+            movePreviousUp(roll, ease);   // the line held after a gap moves up above the next one
+        } else {
+            dropPrevious(scaled(SWAP_OUT_MS));
+        }
         card.setAlpha(0f);
-        card.setTranslationY(kind == T_REFINE ? 0f : rise);
-        card.animate().alpha(1f).translationY(0f).setDuration(duration).setInterpolator(ease)
+        card.setTranslationY(0f);
+        card.animate().alpha(1f).setStartDelay(lag + (kind == T_REFINE ? 0 : scaled(IN_DELAY_MS))).setDuration(scaled(kind == T_REFINE ? REFINE_MS : IN_MS)).setInterpolator(ease)
                 .withEndAction(this::finishTransition).start();
         redrawSharp();   // clears the card from the sharp layer while the GPU animates it
+    }
+
+    /**
+     * Holds the picture still until the line change starts. The new text is laid out one frame before positionCard
+     * places it and starts the change; in that frame the sharp layer (or the opaque card) drew the new text at the old
+     * line's place, a one-frame flash of the next line before it faded in. Until then the card stays invisible and the
+     * old line stays shown as a picture.
+     */
+    private void freezeForTransition() {
+        animating = true;
+        card.animate().cancel();
+        card.setAlpha(0f);
+        leavingIsGrow = false;   // a growth still running: the new picture of the whole card replaces its old one
+        if (ghost != null) place(leavingView, ghost, ghostLeft, ghostTop);
+        handOverToGpu();
+        redrawSharp();   // clears the sharp line once the GPU picture is on screen
+    }
+
+    /** The line moves from the sharp layer to the GPU views: the sharp layer keeps it {@link #LAYER_SWAP_MS} more. */
+    private void handOverToGpu() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (isSharp() && !lastSharpRect.isEmpty() && sharpHoldUntil <= now) sharpHoldUntil = now + LAYER_SWAP_MS;
+    }
+
+    /** Roll-up: the line before the previous one leaves, from where it is, rising a little. */
+    private void retireOldest(long duration) {
+        if (!hasPrev) return;
+        android.graphics.drawable.Drawable picture = prevView.getDrawable();
+        if (picture instanceof android.graphics.drawable.BitmapDrawable) {
+            place(leavingView, ((android.graphics.drawable.BitmapDrawable) picture).getBitmap(), prevLeftMargin(), prevTop);
+            copyTransform(prevView, leavingView);
+            fadeAway(leavingView, duration, dp(RISE_DP));
+        }
+    }
+
+    /** Roll-up: {@code old} becomes the previous line, still where it was drawn. */
+    private void holdAsPrevious(android.graphics.Bitmap old) {
+        place(prevView, old, ghostLeft, ghostTop);
+        prevTop = ghostTop;
+        prevHeight = old.getHeight();
+        hasPrev = true;
+    }
+
+    /** Roll-up: the previous line moves to sit, smaller and dimmer, just above the current card. */
+    private void movePreviousUp(long duration, android.view.animation.Interpolator ease) {
+        prevView.animate().translationY(prevTargetY()).scaleX(PREV_SCALE).scaleY(PREV_SCALE).alpha(PREV_ALPHA)
+                .setStartDelay(lag).setDuration(duration).setInterpolator(ease).start();
+    }
+
+    /** A growth is over: the card covers the old picture, which goes. */
+    private void finishGrow() {
+        if (leavingIsGrow) {
+            leavingIsGrow = false;
+            leavingView.setVisibility(View.GONE);
+            leavingView.setImageBitmap(null);
+        }
+        finishTransition();
     }
 
     private int prevLeftMargin() {
@@ -951,8 +1062,8 @@ public class OverlayService extends Service {
     }
 
     /** Fades a line picture out while it rises by {@code rise}, then hides it. */
-    private static void fadeAway(android.widget.ImageView view, long duration, float rise) {
-        view.animate().alpha(0f).translationY(view.getTranslationY() - rise).setDuration(duration)
+    private void fadeAway(android.widget.ImageView view, long duration, float rise) {
+        view.animate().alpha(0f).translationY(view.getTranslationY() - rise).setStartDelay(lag).setDuration(duration)
                 .withEndAction(() -> { view.setVisibility(View.GONE); view.setImageBitmap(null); }).start();
     }
 
@@ -972,9 +1083,15 @@ public class OverlayService extends Service {
     /** The line change is over: the card stands in place, drawn by the sharp layer again in 4K mode. */
     void finishTransition() {
         animating = false;
+        lag = 0;
         card.setTranslationY(0f);
-        card.setAlpha(isSharp() ? 0f : 1f);
+        if (!isSharp()) {
+            card.setAlpha(1f);
+            return;
+        }
+        // The sharp layer draws the line first; the GPU card goes only once that is on screen (no empty frame).
         redrawSharp();
+        card.postDelayed(() -> { if (!animating) card.setAlpha(0f); }, LAYER_SWAP_MS);
     }
 
     private void showSubtitle(JSONObject msg) {
@@ -983,22 +1100,33 @@ public class OverlayService extends Service {
         String speaker = msg.optString("speaker", "").trim();
 
         main.removeCallbacks(endPreview);
-        hasLiveSubtitle = !vi.isEmpty();
-        boolean hadPanel = hasCoverPanel();
-        cover = vi.isEmpty() ? null : msg.optJSONObject("cover");
-        if (hadPanel != hasCoverPanel()) {
-            applyStyle();   // card background off over a panel, back on beside the game's subtitle
-        }
         if (vi.isEmpty()) {
-            fadeOutLine();
-            hideCover();
+            scheduleLineClear();   // the line and its cover leave together, after the chain window
         } else {
+            main.removeCallbacks(chainedClear);   // the next line came in time: it replaces the held one
+            hasLiveSubtitle = true;
+            boolean hadPanel = hasCoverPanel();
+            cover = msg.optJSONObject("cover");
+            if (hadPanel != hasCoverPanel()) {
+                applyStyle();   // card background off over a panel, back on beside the game's subtitle
+            }
             long lineId = msg.optLong("line", 0);
             int kind = transitionFor(vi, lineId);
-            if (kind == T_SLIDE || kind == T_REFINE) snapshotCard();   // before the card gets the new text
+            if (pendingTransition != T_NONE) {
+                // A change is laid out but not started yet (two texts within a frame, e.g. the last streamed part and
+                // the final text): it keeps the picture of the line actually on screen, and a different line wins.
+                if (kind == T_SLIDE && pendingTransition != T_IN) {
+                    pendingTransition = T_SLIDE;
+                    keepTop = false;
+                }
+            } else if (kind != T_NONE) {
+                if (kind != T_IN) snapshotCard();   // before the card gets the new text
+                keepTop = kind == T_GROW;
+                freezeForTransition();
+                pendingTransition = kind;   // started by positionCard once the new text is laid out
+            }
             shownVi = vi;
             shownLine = lineId;
-            pendingTransition = kind;   // started by positionCard once the new text is laid out
             if (!speaker.isEmpty()) {
                 SpannableStringBuilder sb = new SpannableStringBuilder(speaker.replaceAll(":$", "").trim());
                 sb.setSpan(new ForegroundColorSpan(Color.parseColor(colorFor(speaker))), 0, sb.length(),
@@ -1100,6 +1228,25 @@ public class OverlayService extends Service {
     };
 
     private void clearSubtitle() {
+        if (boxLayer != null) boxLayer.removeAllViews();
+        scheduleLineClear();
+        redrawSharp();
+    }
+
+    /**
+     * Clears the line after {@link #CHAIN_MS}, unless the next line comes first and replaces it in place: a gap shorter
+     * than that between two lines is closed instead of blinking empty.
+     */
+    private void scheduleLineClear() {
+        main.removeCallbacks(chainedClear);
+        if (card != null && card.getVisibility() == View.VISIBLE && !shownVi.isEmpty()) {
+            main.postDelayed(chainedClear, CHAIN_MS);
+        } else {
+            clearLine();
+        }
+    }
+
+    private void clearLine() {
         hasLiveSubtitle = false;
         hideCover();
         if (cover != null) {
@@ -1107,11 +1254,10 @@ public class OverlayService extends Service {
             applyStyle();
         }
         if (card != null) fadeOutLine();
-        if (boxLayer != null) boxLayer.removeAllViews();
         redrawSharp();
     }
 
-    /** Hides the line: its picture slides up a little and fades instead of vanishing at once. */
+    /** Hides the line: it fades out where it is (roll-up: dims there as the previous line). */
     private void fadeOutLine() {
         boolean wasShown = card.getVisibility() == View.VISIBLE && !shownVi.isEmpty();
         if (wasShown) snapshotCard();
