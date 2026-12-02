@@ -117,6 +117,11 @@ public class OverlayService extends Service {
     private static final double BOX_TEXT_MAX_SHARE = 1.15;  // largest Vietnamese size, share of the game's row height
     private static final double BOX_TEXT_MIN_SHARE = 0.55;  // smallest, when a long translation must fit the box
     private static final double CENTERED_TOLERANCE = 0.03;  // a block this close to the screen centre is centred
+    private static final String BOX_KIND_PANEL = "panel";   // item description: paragraphs over a whole panel
+    private static final String BOX_KIND_HINT = "hint";     // button hint along the bottom edge
+    private static final double BOX_PANEL_MAX_SHARE = 1.0;  // a panel's text: the game's size...
+    private static final double BOX_PANEL_MIN_SHARE = 0.7;  // ...and never much smaller, it has room to grow down
+    private static final double BOX_HINT_MIN_SHARE = 0.4;   // a hint shrinks further to stay on one line
     private JSONObject cover;
     private View coverView;
     private Dialog blurDialog;   // its own window: only a Window can blur just the area behind its bounds
@@ -1183,14 +1188,26 @@ public class OverlayService extends Service {
                 double x = b.optDouble("x", 0), w = b.optDouble("w", 0), h = b.optDouble("h", 0);
                 double row = b.optDouble("row", 0);
                 // Like the game: paragraphs start at the left edge; a single centred line (a title) stays centred.
-                boolean isCentredLine = Math.abs(x + w / 2 - 0.5) < CENTERED_TOLERANCE && (row <= 0 || h < row * 1.8);
-                tv.setGravity((isCentredLine ? Gravity.CENTER_HORIZONTAL : Gravity.START) | Gravity.CENTER_VERTICAL);
+                String kind = b.optString("kind", "");
+                boolean isPanel = BOX_KIND_PANEL.equals(kind);
+                boolean isHint = BOX_KIND_HINT.equals(kind);
+                boolean isCentredLine = !isPanel && Math.abs(x + w / 2 - 0.5) < CENTERED_TOLERANCE && (row <= 0 || h < row * 1.8);
+                // A panel (item description) covers its whole area and is read from the top, like the game's text.
+                tv.setGravity((isCentredLine ? Gravity.CENTER_HORIZONTAL : Gravity.START)
+                        | (isPanel ? Gravity.TOP : Gravity.CENTER_VERTICAL));
+                if (isPanel) {
+                    tv.setPadding(dp(4), dp(2), dp(4), dp(2));
+                    tv.setLineSpacing(0, 1.1f);
+                }
+                if (isHint) tv.setMaxLines(1);   // a button hint stays one line: smaller rather than wrapped
                 int boxHeight = Math.max(1, Math.round((float) h * dm.heightPixels));
                 if (Build.VERSION.SDK_INT >= 26) {
                     // Fill the English block: the largest size that fits, up to a bit above the game's row height
                     // (same-sized English gets the same Vietnamese), shrinking only when a translation is long.
-                    int max = row > 0 ? (int) Math.round(row * dm.heightPixels * BOX_TEXT_MAX_SHARE) : dp(40);
-                    int min = row > 0 ? (int) Math.round(row * dm.heightPixels * BOX_TEXT_MIN_SHARE) : dp(8);
+                    double maxShare = isPanel ? BOX_PANEL_MAX_SHARE : BOX_TEXT_MAX_SHARE;
+                    double minShare = isPanel ? BOX_PANEL_MIN_SHARE : isHint ? BOX_HINT_MIN_SHARE : BOX_TEXT_MIN_SHARE;
+                    int max = row > 0 ? (int) Math.round(row * dm.heightPixels * maxShare) : dp(40);
+                    int min = row > 0 ? (int) Math.round(row * dm.heightPixels * minShare) : dp(8);
                     max = Math.max(max, Math.max(1, min) + 1);
                     tv.setAutoSizeTextTypeUniformWithConfiguration(Math.max(1, min), max, 1, TypedValue.COMPLEX_UNIT_PX);
                 } else if (row > 0) {
