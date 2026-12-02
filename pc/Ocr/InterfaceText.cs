@@ -69,11 +69,24 @@ public static partial class InterfaceText
       return string.Empty;
     }
 
-    // PlayStation button prompts: "X:OK O:Close", "L1:Die R1:Resurrect", or "△: Ledge Hang" whose button OCR lost
-    // (": Hug wall"). They come before the known-line check: a game's own text holds its prompts too.
-    if (IsButtonPrompt(text))
+    // Button prompts: "X:OK O:Close", "L1:Die R1:Resurrect", "△: Ledge Hang" whose button OCR lost (": Hug wall"), and
+    // the PlayStation / Xbox buttons and prompt words of ControllerButtons ("R3 MEDITATE", "EXAMINE"). They come before
+    // the known-line check: a game's own text holds its prompts too.
+    if (IsButtonPrompt(text) || ControllerButtons.IsPromptOnly(text))
     {
       return string.Empty;
+    }
+
+    // "R3 MEDITATE" (PlayStation or Xbox button and its action), alone or glued after a line: "Moving out. R3MEDITATE".
+    var withoutPrompts = ControllerButtons.RemovePrompts(text);
+    if (withoutPrompts != text)
+    {
+      text = Spaces().Replace(withoutPrompts, " ").Trim();
+      // What is left is a line when it ends its sentence ("BD-1: Be-beep.") or still has words ("R3 MEDITATE Comm" has not).
+      if (!SentenceEnd().IsMatch(text) && WordPattern().Matches(text).Count(m => m.Value.Count(char.IsLetter) >= MinWordLetters) < MinWordsLeft)
+      {
+        return string.Empty;
+      }
     }
 
     var withoutButtons = text;

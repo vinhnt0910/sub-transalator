@@ -111,6 +111,7 @@
             transition:transform .1s, border-color .15s, box-shadow .15s; }
   .swatch:active { transform:scale(.9); }
   .swatch.same { background:var(--control); border-style:dashed; border-color:var(--control-line); }
+  .swatch.off { font-size:20px; color:var(--muted, #9aa); }
   .swatch.sel { border-color:#fff; box-shadow:0 0 0 2px var(--accent-from), 0 0 12px color-mix(in srgb, var(--accent-from) 60%, transparent); }
   .setup { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:22px; padding-top:14px;
            border-top:1px solid var(--line); }
@@ -251,11 +252,13 @@
         grid.className = 'swatches';
         s.colors.forEach((c, i) => {
           const sw = document.createElement('div');
-          sw.className = 'swatch' + (i === s.selected ? ' sel' : '') + (c ? '' : ' same');
+          // '' = same colour as the text ("Aa"), 'none' = no name on the TV (crossed circle), else a colour.
+          const isOff = c === 'none';
+          sw.className = 'swatch' + (i === s.selected ? ' sel' : '') + (isOff ? ' same off' : c ? '' : ' same');
           sw.setAttribute('role', 'button');
           sw.setAttribute('aria-label', s.options[i]);
           sw.title = s.options[i];
-          if (c) sw.style.background = c; else sw.textContent = 'Aa';
+          if (isOff) sw.textContent = '⊘'; else if (c) sw.style.background = c; else sw.textContent = 'Aa';
           sw.addEventListener('click', () => { if (i !== s.selected) setStyle(s.key, i); });
           grid.append(sw);
         });

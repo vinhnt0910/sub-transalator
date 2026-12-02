@@ -23,6 +23,7 @@ public sealed class SubtitlePipeline
   private readonly InterfaceLearner _interfaceLearner;
   private readonly ReadVote _vote;
   private readonly SubtitleBlock _block = new();
+  private readonly SpeakerStyleLearner _speakerStyle = new();
   private readonly StageTimes _stages;
   private long _lastNoTextRecordMs;
   private int _noTextRecords;
@@ -256,11 +257,16 @@ public sealed class SubtitlePipeline
       var lines = OcrRows.WithoutEdgeCut(OcrRows.WithoutStrayLabels(found));   // "Hacksilver" pick-ups beside the subtitle
       var profile = _translation.Profile;
       var unblocked = lines;
-      lines = _block.Keep(lines, profile.SubtitleAxis, profile.Current, Environment.TickCount64);   // map labels, quest notices
+      // The learned axis belongs to one game and one region: a redrawn region starts learning again.
+      var region = _userSettings.SubtitleRegion;
+      var blockKey = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{profile.Current}|{region.X:0.000}|{region.Width:0.000}");
+      lines = _block.Keep(lines, profile.SubtitleAxis, blockKey, Environment.TickCount64);   // map labels, quest notices
       RecordDropped(frame, found, unblocked, lines);
       stageStart = _stages.Stop(StageRows, stageStart);
-      text = SubtitleText.FromLines(_recognizer.IsAvailable && lines.Count > 0 ? _recognizer.ReadRows(frame, lines) : lines);
+      var read = _recognizer.IsAvailable && lines.Count > 0 ? _recognizer.ReadRows(frame, lines) : lines;
+      text = SubtitleText.FromLines(read, profile.SpeakerStyle ?? SpeakerStyle.Unknown);
       stageStart = _stages.Stop(StageRecognizer, stageStart);
+      LearnSpeakerStyle(profile, read, text);
       if (lines.Count > 0)
       {
         await _server.SetTextBounds(StableBounds(ScreenBounds(lines, _userSettings.SubtitleRegion), lines));   // the TV places the Vietnamese by it
@@ -481,6 +487,33 @@ public sealed class SubtitlePipeline
   }
 
   /// <summary>
+  /// Until the game's speaker style is known, feeds each read to <see cref="SpeakerStyleLearner"/>; once it has seen
+  /// enough dialogue the style is saved in the game profile (like the subtitle size) and used from the next read on.
+  /// </summary>
+  private void LearnSpeakerStyle(GameProfile profile, IReadOnlyList<OcrLine> read, string text)
+  {
+    if (profile.SpeakerStyle is not null || profile.Current.Length == 0 || text.Length == 0)
+    {
+      return;
+    }
+
+    if (_speakerStyle.Observe(profile.Current, read, text) is { } style)
+    {
+      profile.SaveSpeakerStyle(style);
+      _logger.LogInformation("Learned speaker style {Style} for {Game}", style, profile.Current);
+      StatusChanged?.Invoke($"Đã học cách game hiện tên người nói: {SpeakerStyleText(style)}");
+    }
+  }
+
+  private static string SpeakerStyleText(SpeakerStyle style) => style switch
+  {
+    SpeakerStyle.Inline => "\"Tên: câu thoại\"",
+    SpeakerStyle.NameAbove => "tên trên một dòng riêng phía trên",
+    SpeakerStyle.Bracket => "\"[Tên] câu thoại\"",
+    _ => "không hiện tên",
+  };
+
+  /// <summary>
   /// Diagnosis (with RecordOcr): saves frames whose rows the row filters removed, and now and then a changed frame where
   /// Windows OCR found nothing, so text lost before reading (in fights: "text on screen, nothing translated") can be
   /// traced to the filter or to OCR.
@@ -547,6 +580,13 @@ public sealed class SubtitlePipeline
     Interlocked.Exchange(ref _lastAiAtMs, line.StartedAtMs);
     _ = TranslateAndShow(prompts, line, cancellationToken);
   }
+
+  /// <summary>
+  /// "Name: " in front of a line on the TV, or nothing when the player chose "Không hiện tên" (the name still went to
+  /// the AI, and the window's history keeps it).
+  /// </summary>
+  private string TvLabel(string speaker) =>
+    speaker.Length == 0 || _userSettings.TvStyle.SpeakerColor == TvStyleOptions.SpeakerColorHidden ? string.Empty : speaker + ": ";
 
   /// <summary>True when the TV rolls lines up ("slide" is the name it had in 1.0.2).</summary>
   private bool IsRollUp() => _userSettings.TvStyle.Transition is TvStyleOptions.RollUpTransition or "slide";
@@ -750,7 +790,7 @@ public sealed class SubtitlePipeline
 
       // One result per speaker part, with any label the model echoed removed (older cache entries may carry one).
       var parts = prompts.Zip(results, (p, r) => r with { Vietnamese = TranslationPrompt.StripSpeakerEcho(r.Vietnamese, p.Speaker), Speaker = p.Speaker, OcrMs = line.OcrMs }).ToList();
-      var translated = string.Join('\n', parts.Select(r => r.SpeakerLabel + r.Vietnamese));
+      var translated = string.Join('\n', parts.Select(r => TvLabel(r.Speaker) + r.Vietnamese));
       var result = results[^1] with { Vietnamese = translated };
       if (!await WaitUntilConfirmed(line.ScreenText, cancellationToken))
       {
@@ -871,8 +911,7 @@ public sealed class SubtitlePipeline
       return;   // the screen moved on, or the player is already reading: only remembered for next time
     }
 
-    var label = speaker.Length > 0 ? speaker + ": " : string.Empty;
-    var display = line.Prefix + (line.Prefix.Length > 0 ? "\n" : string.Empty) + label + vietnamese;
+    var display = line.Prefix + (line.Prefix.Length > 0 ? "\n" : string.Empty) + TvLabel(speaker) + vietnamese;
     _shownVietnamese = display;
     await _server.SendSubtitle(display, line.ScreenText, line.RequestId);
     _translation.Usage.RecordTv(RefinedTv, display);
@@ -956,8 +995,7 @@ public sealed class SubtitlePipeline
 
       _last = text;
       _lastSentAtMs = now;
-      var label = speaker.Length > 0 ? speaker + ": " : string.Empty;
-      _ = Send(label + text + " …", FirstTextProvider);
+      _ = Send(pipeline.TvLabel(speaker) + text + " …", FirstTextProvider);
     }
 
     /// <summary>
@@ -972,8 +1010,7 @@ public sealed class SubtitlePipeline
       }
 
       Volatile.Write(ref _hasDraft, true);
-      var label = speaker.Length > 0 ? speaker + ": " : string.Empty;
-      _ = Send(label + text, DraftProvider);
+      _ = Send(pipeline.TvLabel(speaker) + text, DraftProvider);
     }
 
     /// <summary>Waits for partial sends in flight; nothing partial is sent afterwards.</summary>

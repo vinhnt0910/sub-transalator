@@ -6,6 +6,12 @@ public static class TvStyleOptions
   /// <summary><see cref="TvStyle.SpeakerColor"/>: same colour as the text.</summary>
   public const string SpeakerColorText = "text";
 
+  /// <summary>
+  /// <see cref="TvStyle.SpeakerColor"/>: no name on the TV. The name is still read and sent to the AI (it picks the
+  /// pronouns by it); only the Vietnamese line is shown.
+  /// </summary>
+  public const string SpeakerColorHidden = "hidden";
+
   /// <summary>Default <see cref="TvStyle.SpeakerColor"/>: amber, readable over most scenes.</summary>
   public const string DefaultSpeakerColor = "#FBBF24";
 
@@ -97,6 +103,7 @@ public static class TvStyleOptions
   /// </summary>
   public static readonly IReadOnlyList<(string Label, string Value)> SpeakerColors =
   [
+    ("Không hiện tên", SpeakerColorHidden),
     ("Giống màu chữ", SpeakerColorText),
     ("Vàng hổ phách", DefaultSpeakerColor), ("Vàng chanh", "#FDE047"), ("Vàng kim", "#E8C15A"), ("Cam", "#FB923C"),
     ("Đỏ san hô", "#F87171"), ("Hồng", "#F472B6"), ("Hồng phấn", "#F9A8D4"), ("Tím", "#A78BFA"),
