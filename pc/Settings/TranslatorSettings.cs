@@ -62,12 +62,6 @@ public sealed class TranslatorSettings
   public string RecognizerModel { get; set; } = string.Empty;
 
   /// <summary>
-  /// DirectML adapter index for <see cref="RecognizerModel"/> (the discrete GPU is often 1); -1 runs it on the CPU.
-  /// The CPU is the steadier choice: DirectML recompiles for each new row width and then stalls for over a second.
-  /// </summary>
-  public int RecognizerDevice { get; set; } = -1;
-
-  /// <summary>
   /// Read every subtitle row across the whole subtitle block (mirrored around the region's centre) instead of only
   /// the part Windows OCR found, so words over a bright background (snow) are not lost. For centred subtitles.
   /// </summary>
@@ -135,7 +129,8 @@ public sealed class TranslatorSettings
 
   /// <summary>
   /// Default game profile (characters, relationships, Vietnamese pronouns per speaker pair, tone) until one is picked
-  /// in the window: a file in %LOCALAPPDATA%\Ps5SubTranslator\profiles. Empty translates without one.
+  /// in the window: a folder in %LOCALAPPDATA%\Ps5SubTranslator\profiles (the last part of the path, without extension,
+  /// is the name). Empty translates without one.
   /// </summary>
   public string GameProfilePath { get; set; } = string.Empty;
 

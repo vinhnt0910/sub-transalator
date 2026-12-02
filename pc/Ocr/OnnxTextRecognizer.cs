@@ -15,8 +15,8 @@ using Ps5SubTranslator.Settings;
 namespace Ps5SubTranslator.Ocr;
 
 /// <summary>
-/// Reads subtitle rows with a PaddleOCR recognition model (PP-OCRv6) through ONNX Runtime, on the GPU (DirectML) or the
-/// CPU. Windows OCR only finds where the rows are; this model reads them from the original picture, which removes
+/// Reads subtitle rows with a PaddleOCR recognition model (PP-OCRv6) through ONNX Runtime on the CPU (DirectML on the GPU
+/// was dropped: it recompiled for each new row width, stalled for over a second and read no better). Windows OCR only finds where the rows are; this model reads them from the original picture, which removes
 /// most misreads ("Minnir.•", "tinne", "/7fa"). When the model is missing or fails to load, Windows OCR text is used.
 /// </summary>
 public sealed class OnnxTextRecognizer : IDisposable
@@ -25,7 +25,7 @@ public sealed class OnnxTextRecognizer : IDisposable
   private const double VerticalPadShare = 0.25;   // of the row height, so tall letters are not cut
   private const int MinCropPixels = 4;
   private const string SentenceEnders = ".!?…\"'”’)-–—";
-  private const int CpuWidthStep = 32;           // on the CPU a row is read at its width rounded up to this
+  private const int WidthStep = 32;              // a row is read at its width rounded up to this
   private const string ModelFile = "inference.onnx";
   private const string DictionaryFile = "inference.yml";
   private const double RegionCenter = 0.5;          // subtitles are centred in the drawn region
@@ -35,15 +35,13 @@ public sealed class OnnxTextRecognizer : IDisposable
   private const int MinExtraLetters = 3;
   private const int CpuThreads = 4;                // leaves cores for video decoding and Windows OCR
   private const float PixelScale = 127.5f;          // (p / 255 - 0.5) / 0.5 == p / 127.5 - 1
-  private static readonly int[] _widthBuckets = [320, 640, 960, 1280, 1600, 1920, 2560, 3200];   // few shapes: the GPU compiles each once
+  private const int MaxWidth = 3200;
 
   private readonly InferenceSession? _session;
   private readonly string[] _characters = [];
   private readonly string _inputName = string.Empty;
   private readonly bool _isWideRows;
   private readonly double _sidePad;
-  private bool _isCpuFallback;
-  private readonly bool _isCpu;
   private SessionOptions? _options;
 
   /// <summary>Constructor: loads the model named by <see cref="TranslatorSettings.RecognizerModel"/>, if any.</summary>
@@ -69,16 +67,15 @@ public sealed class OnnxTextRecognizer : IDisposable
     }
 
     _characters = LoadDictionary(dictionaryPath);
-    _session = CreateSession(modelPath, settings.RecognizerDevice, logger);
+    _session = CreateSession(modelPath, logger);
     _inputName = _session?.InputMetadata.Keys.First() ?? string.Empty;
-    Device = _session is null ? string.Empty : settings.RecognizerDevice >= 0 && !_isCpuFallback ? $"GPU {settings.RecognizerDevice}" : "CPU";
-    _isCpu = settings.RecognizerDevice < 0 || _isCpuFallback;
+    Device = _session is null ? string.Empty : "CPU";
   }
 
   /// <summary>True when the model loaded and <see cref="ReadRows"/> uses it.</summary>
   public bool IsAvailable => _session is not null;
 
-  /// <summary>Where the model runs ("GPU 1" or "CPU"), or empty when it is not used.</summary>
+  /// <summary>Where the model runs ("CPU"), or empty when it is not used.</summary>
   public string Device { get; } = string.Empty;
 
   /// <summary>
@@ -206,11 +203,8 @@ public sealed class OnnxTextRecognizer : IDisposable
     }
 
     var width = Math.Max(MinCropPixels, (int)Math.Round((double)(x1 - x0) * InputHeight / (y1 - y0)));
-    // The GPU compiles each input shape once, so it gets a few fixed widths; the CPU has no such cost and reads the
-    // row at its own width (rounded up a little), not padded to the next bucket.
-    var bucket = _isCpu
-      ? Math.Min(_widthBuckets[^1], (width + CpuWidthStep - 1) / CpuWidthStep * CpuWidthStep)
-      : _widthBuckets.FirstOrDefault(b => b >= width, _widthBuckets[^1]);
+    // The row is read at its own width, rounded up a little.
+    var bucket = Math.Min(MaxWidth, (width + WidthStep - 1) / WidthStep * WidthStep);
     width = Math.Min(width, bucket);
     var tensor = ToTensor(frame, new Rectangle(x0, y0, x1 - x0, y1 - y0), width, bucket);
     using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);
@@ -285,30 +279,10 @@ public sealed class OnnxTextRecognizer : IDisposable
     return text.ToString().Trim();
   }
 
-  private InferenceSession? CreateSession(string modelPath, int device, ILogger logger)
+  private InferenceSession? CreateSession(string modelPath, ILogger logger)
   {
-    if (device >= 0)
-    {
-      try
-      {
-        // Kept alive with the session: DirectML runs much slower when its options are released early.
-        var gpu = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
-        _options = gpu;
-        gpu.AppendExecutionProvider_DML(device);
-        var session = new InferenceSession(modelPath, gpu);
-        logger.LogInformation("Recognizer {Model} runs on DirectML device {Device}", modelPath, device);
-        return session;
-      }
-      catch (OnnxRuntimeException ex)
-      {
-        logger.LogWarning(ex, "DirectML device {Device} failed; running the recognizer on the CPU", device);
-        _isCpuFallback = true;
-      }
-    }
-
     try
     {
-      _options?.Dispose();
       var cpu = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, IntraOpNumThreads = CpuThreads };
       _options = cpu;
       return new InferenceSession(modelPath, cpu);
