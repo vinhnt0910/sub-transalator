@@ -77,6 +77,7 @@ public sealed class MenuAutoTranslator
     var polls = 0;
     byte[]? shownPicture = null;
     NormalizedRect? shownArea = null;
+    NormalizedRect? previousArea = null;
     while (!cancellationToken.IsCancellationRequested)
     {
       try
@@ -112,8 +113,13 @@ public sealed class MenuAutoTranslator
 
         polls = 0;
         var text = ScreenTranslator.TextOf(blocks);
-        var isSettled = SubtitleText.Similarity(text, previousText) >= _settings.MenuSameScreenSimilarity;
+        var area = ScreenTranslator.AreaOf(blocks);
+        // Settled: the same text in the same place as the last read. A menu sliding in (Elden Ring's talk menu after a
+        // conversation) keeps its text while it moves, and boxes placed mid-way sat below the English.
+        var isSettled = SubtitleText.Similarity(text, previousText) >= _settings.MenuSameScreenSimilarity
+          && previousArea is not null && ScreenTranslator.IsSamePlace(area, previousArea);
         previousText = text;
+        previousArea = area;
         if (!isSettled || SubtitleText.Similarity(text, shownText) >= _settings.MenuSameScreenSimilarity)
         {
           continue;   // still animating, or already shown

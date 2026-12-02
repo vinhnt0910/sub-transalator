@@ -1,0 +1,28 @@
+{
+  // God of War Ragnarök: frozen Fimbulwinter blues, storm grey, the gold of the logo, softer corners.
+  // Colours are "#RRGGBB" or "#AARRGGBB" (AA = opacity, 00 clear .. FF solid).
+  "Background": "#070C12",
+  "GlowLow": "#1E5A8C",
+  "GlowHigh": "#BFE3FF",
+  "Card": "#0E1620",
+  "CardBorder": "#3A5A78",
+  "Control": "#0F1B27",
+  "ControlBorder": "#35536E",
+  "Text": "#E6EEF5",
+  "TextStrong": "#F7FBFF",
+  "Muted": "#93A8BC",
+  "Label": "#D4AF5A",
+  "Highlight": "#A8DCFF",
+  "Accent": "#5FB3E8",
+  "AccentFrom": "#7CC8F5",
+  "AccentTo": "#1B4F80",
+  "TitleFrom": "#F7FBFF",
+  "TitleVia": "#A9CBE6",
+  "TitleTo": "#D4AF5A",
+  "Info": "#A8DCFF",
+  "InfoBackground": "#0B1822",
+  "InfoBorder": "#2E5470",
+  "GlassTint": "#70102A40",
+  "GlassBlur": 30,
+  "Corner": 8
+}

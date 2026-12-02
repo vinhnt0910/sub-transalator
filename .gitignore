@@ -42,3 +42,6 @@ pc/tools/fromsoft/**/*.json
 *.log
 frame.bmp
 *.idsig
+
+# Background pictures of game profiles: picked by each player in the app, not shipped
+pc/profiles/**/background.*

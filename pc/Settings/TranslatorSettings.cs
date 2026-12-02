@@ -30,6 +30,12 @@ public sealed class TranslatorSettings
   /// <summary>Maximum frames per second the bridge hands to OCR.</summary>
   public int BridgeFps { get; set; } = 10;
 
+  /// <summary>Stream bitrate (kbit/s) asked from the PS5; 0 keeps the preset (15000 at 1080p). More keeps thin letters sharp.</summary>
+  public int BridgeBitrate { get; set; }
+
+  /// <summary>Stream codec: "h265" (sharper text at the same bitrate, PS5 only) or "h264".</summary>
+  public string BridgeCodec { get; set; } = "h264";
+
   /// <summary>Process name (without .exe) of the Remote Play app whose main window is captured; chiaki-ng runs as "chiaki".</summary>
   public string GameProcessName { get; set; } = "chiaki";
 
@@ -56,16 +62,19 @@ public sealed class TranslatorSettings
   public string RecognizerModel { get; set; } = string.Empty;
 
   /// <summary>
-  /// DirectML adapter index for <see cref="RecognizerModel"/> (the discrete GPU is often 1); -1 runs it on the CPU.
-  /// The CPU is the steadier choice: DirectML recompiles for each new row width and then stalls for over a second.
-  /// </summary>
-  public int RecognizerDevice { get; set; } = -1;
-
-  /// <summary>
   /// Read every subtitle row across the whole subtitle block (mirrored around the region's centre) instead of only
   /// the part Windows OCR found, so words over a bright background (snow) are not lost. For centred subtitles.
   /// </summary>
   public bool RecognizerWideRows { get; set; } = true;
+
+  /// <summary>
+  /// Room (in row heights) added left and right of each row before the recognition model reads it. Windows OCR finds
+  /// rows on the white-filtered picture, where a line's first letter is often too dim to survive ("hat is it?" for
+  /// "What is it?" in Sekiro); the model reads the unfiltered picture and sees it when the crop is wide enough.
+  /// Measured on recorded frames: Sekiro reads that are exactly a game line went from 63 to 86 of 219 (0.4 -> 1.2);
+  /// Hogwarts stayed the same (615 -> 619 of 758).
+  /// </summary>
+  public double RecognizerSidePad { get; set; } = 1.2;
 
   /// <summary>
   /// Translate only subtitle lines that start with a speaker name ("Atreus: ..."). Turn on for games that show speaker
@@ -120,7 +129,8 @@ public sealed class TranslatorSettings
 
   /// <summary>
   /// Default game profile (characters, relationships, Vietnamese pronouns per speaker pair, tone) until one is picked
-  /// in the window: a file in %LOCALAPPDATA%\Ps5SubTranslator\profiles. Empty translates without one.
+  /// in the window: a folder in %LOCALAPPDATA%\Ps5SubTranslator\profiles (the last part of the path, without extension,
+  /// is the name). Empty translates without one.
   /// </summary>
   public string GameProfilePath { get; set; } = string.Empty;
 
@@ -157,6 +167,42 @@ public sealed class TranslatorSettings
 
   /// <summary>Grace period (ms) for the first provider before the second one is asked too; the first answer wins.</summary>
   public int FallbackAfterMs { get; set; } = 700;
+
+  /// <summary>
+  /// Fast provider whose answer is shown as a draft while the first provider is still writing ("" turns drafts off).
+  /// Both are asked at once; the first provider's translation replaces the draft and is the one remembered.
+  /// </summary>
+  public string DraftProvider { get; set; } = ProviderNames.Groq;
+
+  /// <summary>How long (ms) the first provider may take after a draft is shown before the draft is kept as final.</summary>
+  public int RefineWaitMs { get; set; } = 4000;
+
+  /// <summary>
+  /// Keep the draft as the line's translation and let the first provider refine it in the background (remembered for
+  /// next time, shown only when clearly different). False waits up to <see cref="RefineWaitMs"/> to replace the draft.
+  /// </summary>
+  public bool RefineInBackground { get; set; } = true;
+
+  /// <summary>
+  /// Let a background refinement replace the draft on the TV (within a second, when clearly different). Off: the
+  /// player saw lines rewritten right after they appeared; the refinement is still remembered for next time.
+  /// </summary>
+  public bool ShowRefinedOnScreen { get; set; }
+
+  /// <summary>
+  /// Only the draft provider's translation goes to the TV, even when the first provider answers sooner (to measure the
+  /// draft provider alone); the first provider is used on screen only when the draft provider fails. Its background
+  /// translations are still cached and kept next to the drafts in comparisons\&lt;game&gt;.jsonl.
+  /// </summary>
+  public bool DraftOnly { get; set; } = true;
+
+  /// <summary>
+  /// After this long (ms) without the draft provider's answer, the same request is sent once more and the first answer
+  /// wins; 0 sends both at once, a negative value turns it off. Simulated on 75 measured Groq times: off 0.63 s median
+  /// (1.65 s p90), 1000 ms 0.63 s (1.48 s), 0 ms 0.49 s (0.83 s) for twice the requests (Groq free tier: 1,000
+  /// requests a day, 8,000 tokens a minute; when they run out Groq counts as down and Claude takes the lines).
+  /// </summary>
+  public int DraftHedgeAfterMs { get; set; }
 
   /// <summary>Providers to try in order; the first one with an API key set and a successful reply wins.</summary>
   public List<string> ProviderOrder { get; set; } = [ProviderNames.Claude, ProviderNames.Groq, ProviderNames.Gemini];

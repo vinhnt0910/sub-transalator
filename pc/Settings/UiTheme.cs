@@ -1,8 +1,8 @@
 namespace Ps5SubTranslator.Settings;
 
 /// <summary>
-/// Colours of the window and the phone page for one game profile, read from "&lt;profile&gt;.theme.json" next to the
-/// profile (missing keys keep these defaults: ink black, blood red and old gold). Colours are "#RRGGBB" or "#AARRGGBB".
+/// Colours of the window and the phone page for one game profile, read from theme.json in the profile's
+/// folder (missing keys keep these defaults: ink black, blood red and old gold). Colours are "#RRGGBB" or "#AARRGGBB".
 /// </summary>
 public sealed class UiTheme
 {

@@ -13,6 +13,7 @@ public static class OcrRows
   private const double RegionCenter = 0.5;         // subtitles are centred in the drawn region
   private const int MaxStrayWords = 3;
   private const double MaxGapShare = 0.08;         // share of the region width a label may lie beyond the other text
+  private const double EdgeMargin = 0.01;          // a line this close to a side of the region touches it
 
   /// <summary>Groups <paramref name="lines"/> into rows in reading order.</summary>
   public static IReadOnlyList<IReadOnlyList<OcrLine>> Group(IReadOnlyList<OcrLine> lines)
@@ -60,6 +61,14 @@ public static class OcrRows
       return Math.Abs(line.Bounds.X + (line.Bounds.Width / 2) - RegionCenter) <= reach + MaxGapShare;
     }).ToList();
   }
+
+  /// <summary>
+  /// Drops lines cut by one side of the region: subtitles are centred, so a line that touches exactly one edge is a menu
+  /// or HUD text the region slices through (Hogwarts' dialogue choices: "lly is an Ollivanders here?" was glued to the
+  /// answer and shown as a new line). A long subtitle that reaches both edges stays.
+  /// </summary>
+  public static IReadOnlyList<OcrLine> WithoutEdgeCut(IReadOnlyList<OcrLine> lines) =>
+    lines.Where(l => (l.Bounds.X <= EdgeMargin) == (l.Bounds.X + l.Bounds.Width >= 1 - EdgeMargin)).ToList();
 
   /// <summary>The rectangle that holds every line of <paramref name="row"/>.</summary>
   public static NormalizedRect Bounds(IReadOnlyList<OcrLine> row)

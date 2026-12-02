@@ -1,0 +1,29 @@
+{
+  // Elden Ring: the Lands Between at dusk. Ash-black smoke, the Elden Ring's burning gold sigil, Malenia's scarlet
+  // rot and crimson cloak, cold steel of the Tarnished's armour.
+  // Colours are "#RRGGBB" or "#AARRGGBB" (AA = opacity, 00 clear .. FF solid).
+  "Background": "#0B0A09",
+  "GlowLow": "#B8321C",
+  "GlowHigh": "#F2B544",
+  "Card": "#15120F",
+  "CardBorder": "#5C4626",
+  "Control": "#17130F",
+  "ControlBorder": "#4E3C22",
+  "Text": "#EDE4D3",
+  "TextStrong": "#FFF6E3",
+  "Muted": "#A89A85",
+  "Label": "#E8B04A",
+  "Highlight": "#F7D38A",
+  "Accent": "#D9A441",
+  "AccentFrom": "#F4C462",
+  "AccentTo": "#9A3A1E",
+  "TitleFrom": "#FFF3D6",
+  "TitleVia": "#F2C25A",
+  "TitleTo": "#D2502E",
+  "Info": "#F7D38A",
+  "InfoBackground": "#17110B",
+  "InfoBorder": "#6B4E28",
+  "GlassTint": "#70201408",
+  "GlassBlur": 28,
+  "Corner": 4
+}

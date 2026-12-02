@@ -11,8 +11,11 @@ namespace Ps5SubTranslator.Translation;
 /// </summary>
 public static partial class TranslationQuality
 {
-  private const int MinWordsForLengthCheck = 6;
-  private const double MinWordRatio = 0.45;   // Vietnamese usually has more words than English (median about 1.25x)
+  // Only long lines are checked for a too short translation: fan translations are often terse on purpose ("That's all
+  // there is to it." = "Là như vậy."). On Sekiro's 8,836 pairs, 6 words / 0.45 rejected 80 good pairs; 10 / 0.3
+  // rejects 29, nearly all developer placeholders ("Test1", "Đây là hội thoại test").
+  private const int MinWordsForLengthCheck = 10;
+  private const double MinWordRatio = 0.3;   // Vietnamese usually has more words than English (median about 1.25x)
   private const double MaxWordRatio = 2.5;    // 95% of good game translations stay under 2x
   private const int MinWordsForLongCheck = 10; // "Đi thôi nào!" for "Go!" is fine
 

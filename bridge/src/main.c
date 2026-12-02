@@ -4,6 +4,7 @@
 //   ps5bridge pair     --host IP --account-id BASE64 --pin 12345678 --keys FILE
 //       Pairs with the PS5 (Settings > System > Remote Play > Link Device) and saves the keys to FILE.
 //   ps5bridge stream   --host IP [--keys FILE] [--res 720|1080|540] [--fps 15] [--hw d3d11va]
+//                      [--bitrate KBPS] [--codec h264|h265]
 //       Streams continuously; every decoded frame (at most --fps per second) goes to shared memory
 //       "Local\Ps5SubTranslatorFrame" as BGRA. Status lines on stdout. Stops when stdin closes.
 //   ps5bridge snapshot --host IP [--keys FILE] [--out frame.bmp] [--skip 60]
@@ -276,7 +277,13 @@ static int run_session(int argc, char **argv)
 	memcpy(info.morning, keys.morning, sizeof(info.morning));
 	chiaki_connect_video_profile_preset(&info.video_profile, resolution_preset(arg_value(argc, argv, "--res", "720")),
 		CHIAKI_VIDEO_FPS_PRESET_30);
-	info.video_profile.codec = CHIAKI_CODEC_H264;
+	// A higher bitrate and HEVC keep thin subtitle letters sharp (H.264 at the preset 15 Mbps smears them in busy
+	// scenes); 0 keeps the preset.
+	int bitrate = atoi(arg_value(argc, argv, "--bitrate", "0"));
+	if(bitrate > 0)
+		info.video_profile.bitrate = (unsigned int)bitrate;
+	const char *codec = arg_value(argc, argv, "--codec", "h264");
+	info.video_profile.codec = info.ps5 && strcmp(codec, "h265") == 0 ? CHIAKI_CODEC_H265 : CHIAKI_CODEC_H264;
 	info.video_profile_auto_downgrade = true;
 	info.audio_video_disabled = CHIAKI_AUDIO_DISABLED;
 	info.packet_loss_max = 0.05;
