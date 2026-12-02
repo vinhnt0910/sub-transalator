@@ -11,14 +11,16 @@
     <UseWPF>true</UseWPF>
     <AssemblyTitle>PS5 Sub Translator</AssemblyTitle>
     <Product>PS5 Sub Translator</Product>
-    <Version>1.0.2</Version>
-    <FileVersion>1.0.2.0</FileVersion>
-    <InformationalVersion>1.0.2</InformationalVersion>
+    <Version>1.0.4</Version>
+    <FileVersion>1.0.4.0</FileVersion>
+    <InformationalVersion>1.0.4</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- App icon (taskbar, title bar, .exe); regenerate with tools\make-icon.ps1 -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- Required by source-generated [LibraryImport] Win32 bindings. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The app is Vietnamese/English only: no translated .NET error messages for 13 other languages (8 MB). -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <!-- Stand-alone tools (game text extraction) are separate programs, not part of the app. -->
@@ -31,13 +33,16 @@
     <PackageReference Include="Anthropic" Version="13.14.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.0" />
-    <!-- Runs the PaddleOCR recognition model (Models\) on the GPU through DirectML, or on the CPU. -->
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
+    <!-- Runs the PaddleOCR recognition model (Models\) on the CPU. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
   </ItemGroup>
 
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Models\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Game profiles (one folder per game: profile.md, glossary.json, theme.json), copied into the user's profile
+         folder on first start. Background pictures are picked in the app and never shipped. -->
+    <None Update="profiles\**" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Overlay\RemotePage.html" LogicalName="RemotePage.html" />
     <!-- Home-screen icons of the phone remote page (iPhone "Add to Home Screen", Android install). -->
     <EmbeddedResource Include="Assets\touch-icon-*.png" LogicalName="%(Filename).png" />

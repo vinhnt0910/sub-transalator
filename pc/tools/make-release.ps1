@@ -3,7 +3,8 @@
 #
 #   powershell -File tools\make-release.ps1 -Version 1.0
 #
-# Build the TV APK first (tv\build.ps1) and the bridge (bridge\build-bridge.sh) with matching versions.
+# Build the TV APK first (tv\build.ps1) and the bridge (bridge\build-ffmpeg.sh once, then bridge\build-bridge.sh) with
+# matching versions.
 param(
     [string]$Version = '1.0',
     [string]$OutRoot = 'F:\Releases',
@@ -23,14 +24,16 @@ if (Test-Path $release) { Remove-Item $release -Recurse -Force -Confirm:$false }
 # 1. Self-contained PC app (no .NET install needed on the target PC).
 & dotnet publish (Join-Path $project 'Ps5SubTranslator.csproj') -c Release -r win-x64 --self-contained true -o $app
 if ($LASTEXITCODE) { throw 'dotnet publish failed' }
+# Debug symbols are of no use to players.
+Get-ChildItem $app -Recurse -Filter *.pdb | Remove-Item -Force -Confirm:$false
 
 # 2. Parts the app finds next to its exe (paths in the release appsettings.json are relative to it).
-New-Item -ItemType Directory -Force "$app\bridge", "$app\tools", "$app\tv", "$app\profiles", "$app\licenses" | Out-Null
+# The game profiles (app\profiles) come with dotnet publish.
+New-Item -ItemType Directory -Force "$app\bridge", "$app\tools", "$app\tv", "$app\licenses" | Out-Null
 Get-ChildItem $BridgeBin -File | Where-Object { $_.Name -notin 'bridge.log', 'frame.bmp' } |
     Copy-Item -Destination "$app\bridge"
 'adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll' | ForEach-Object { Copy-Item "$PlatformTools\$_" "$app\tools\" }
 Copy-Item $TvApk "$app\tv\PS5-Subtitle-TV.apk"
-Copy-Item "$env:LOCALAPPDATA\Ps5SubTranslator\profiles\default.md" "$app\profiles\default.md"
 
 # 3. Licenses, and the bridge source (chiaki-ng is AGPL v3).
 Copy-Item "$BridgeSource\tmremoteplay\COPYING" "$app\licenses\tmremoteplay-COPYING.txt"
