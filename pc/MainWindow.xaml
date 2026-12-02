@@ -297,14 +297,15 @@
     <!-- Backdrop: theme glows, the profile's picture and an ink shade. Glass cards show it blurred. -->
     <Grid x:Name="Backdrop">
       <Rectangle Fill="{DynamicResource BackdropBrush}" />
-      <Image x:Name="BackgroundImage" Stretch="UniformToFill" Visibility="Collapsed" Opacity="0.75" />
+      <Image x:Name="BackgroundImage" Stretch="UniformToFill" Visibility="Collapsed" Opacity="0.9" />
+      <!-- A light shade: the picture stays clearly visible; the glass cards keep the text readable. -->
       <Rectangle x:Name="BackgroundShade" Visibility="Collapsed">
         <Rectangle.Fill>
           <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#80000000" Offset="0" />
-            <GradientStop Color="#4D000000" Offset="0.35" />
-            <GradientStop Color="#A6000000" Offset="0.75" />
-            <GradientStop Color="#D9000000" Offset="1" />
+            <GradientStop Color="#4D000000" Offset="0" />
+            <GradientStop Color="#1A000000" Offset="0.35" />
+            <GradientStop Color="#59000000" Offset="0.75" />
+            <GradientStop Color="#8C000000" Offset="1" />
           </LinearGradientBrush>
         </Rectangle.Fill>
       </Rectangle>
@@ -490,6 +491,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
                   <TextBlock Text="THỨ TỰ AI" Style="{StaticResource CardLabel}" Margin="0,0,10,0" />
                   <ComboBox Grid.Column="1" x:Name="ProviderOrderBox" SelectionChanged="OnProviderOrderChanged" />
@@ -497,7 +499,15 @@
                   <ComboBox Grid.Column="3" x:Name="GameProfileBox" DropDownOpened="OnGameProfileDropDown" SelectionChanged="OnGameProfileChanged"
                             ToolTip="Nhân vật, quan hệ, cách xưng hô, ảnh nền và màu sắc của game đang chơi (thư mục profiles)" />
                   <Button Grid.Column="4" Content="Sửa hồ sơ" Click="OnEditGameProfile" Margin="10,0,0,0" Padding="14,8" />
-                  <Button Grid.Column="5" x:Name="ImportTextButton" Content="Nhập bản dịch" Click="OnImportGameText" Margin="8,0,0,0" Padding="14,8"
+                  <Button Grid.Column="5" Content="Ảnh nền" Click="OnPickBackground" Margin="8,0,0,0" Padding="14,8"
+                          ToolTip="Chọn ảnh nền (.jpg, .png) cho hồ sơ game đang chọn; chuột phải để bỏ ảnh riêng của hồ sơ">
+                    <Button.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="Bỏ ảnh nền riêng của hồ sơ này" Click="OnClearBackground" />
+                      </ContextMenu>
+                    </Button.ContextMenu>
+                  </Button>
+                  <Button Grid.Column="6" x:Name="ImportTextButton" Content="Nhập bản dịch" Click="OnImportGameText" Margin="8,0,0,0" Padding="14,8"
                           ToolTip="Nạp bản dịch có sẵn của game (Việt hóa hoặc bản chính thức) từ file JSON chung: câu nào có sẵn sẽ hiện ngay, không cần gọi AI" />
                 </Grid>
               </local:GlassCard>

@@ -54,7 +54,7 @@ PS5 ──Remote Play──> chiaki-ng window on the PC
   around 190), which the default filter erased ("Shilva: Lu"). On 124 recorded frames, 130 read every spell line,
   read 45 more frames, and made no read worse.
 - **Glossary:** fixed Vietnamese names for game terms, per game profile in
-  `%LOCALAPPDATA%\Ps5SubTranslator\profiles\<profile>.glossary.json` (JSON object, English term -> Vietnamese term;
+  `%LOCALAPPDATA%\Ps5SubTranslator\profiles\<profile>\glossary.json` (JSON object, English term -> Vietnamese term;
   without a profile: `glossary.json`).
 
 ## Setup

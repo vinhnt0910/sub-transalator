@@ -9,12 +9,13 @@ namespace Ps5SubTranslator.Translation;
 /// <summary>
 /// Fixed Vietnamese names for game terms (weapons, skills, realms…), e.g. "Blades of Chaos" = "Song Đao Hỗn Nguyên".
 /// Terms found in a line are sent to the AI so dialogue uses the same names as the game's menus. Each game profile
-/// has its own file next to it (profiles\&lt;profile&gt;.glossary.json); without a profile
+/// has its own file in its folder (profiles\&lt;profile&gt;\glossary.json); without a profile
 /// <see cref="TranslatorSettings.GlossaryPath"/> is used.
 /// </summary>
 public sealed class Glossary
 {
-  private const string ProfileExtension = ".glossary.json";
+  /// <summary>Name of a game profile's glossary file, in the profile's folder.</summary>
+  public const string FileName = "glossary.json";
 
   private readonly int _maxTerms;
   private readonly string _sharedPath;
@@ -36,7 +37,7 @@ public sealed class Glossary
   }
 
   private string PathFor(string profile) =>
-    profile.Length == 0 ? _sharedPath : Path.Combine(_profile.Folder, profile + ProfileExtension);
+    profile.Length == 0 ? _sharedPath : Path.Combine(_profile.FolderOf(profile), FileName);
 
   private IReadOnlyList<KeyValuePair<string, string>> Load(string path)
   {

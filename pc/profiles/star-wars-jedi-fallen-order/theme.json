@@ -1,0 +1,29 @@
+{
+  // Jedi: Fallen Order: a storm over the galaxy. Smoke-grey sky turning to night, Cal's blue lightsaber against the
+  // Second Sister's red blade, Cal's copper hair, sparks of the fight.
+  // Colours are "#RRGGBB" or "#AARRGGBB" (AA = opacity, 00 clear .. FF solid).
+  "Background": "#0B0E14",
+  "GlowLow": "#D8262E",
+  "GlowHigh": "#5CC8FF",
+  "Card": "#121722",
+  "CardBorder": "#34465E",
+  "Control": "#111621",
+  "ControlBorder": "#2E3E55",
+  "Text": "#E3E9F0",
+  "TextStrong": "#F7FAFD",
+  "Muted": "#8E9BAB",
+  "Label": "#E0844A",
+  "Highlight": "#A8E1FF",
+  "Accent": "#3FB2F5",
+  "AccentFrom": "#7FD6FF",
+  "AccentTo": "#1E5FA8",
+  "TitleFrom": "#F7FAFD",
+  "TitleVia": "#A8E1FF",
+  "TitleTo": "#E0844A",
+  "Info": "#A8E1FF",
+  "InfoBackground": "#0E1420",
+  "InfoBorder": "#34465E",
+  "GlassTint": "#7010141E",
+  "GlassBlur": 28,
+  "Corner": 4
+}

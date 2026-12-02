@@ -15,10 +15,11 @@ OCR and AI). This guide uses it as the reference for every new English game (Sek
 
 ## 2. In the PC app
 
-1. **Game profile:** copy the template below into `%LOCALAPPDATA%\Ps5SubTranslator\profiles\<game>.md`, fill it
-   in, and select it in "Hồ sơ game". Each profile gets its own translation cache (`caches\<game>.json`) and glossary
-   (`profiles\<game>.glossary.json`). A background picture `<game>.jpg` and a colour theme `<game>.theme.json` are
-   optional.
+1. **Game profile:** create the folder `%LOCALAPPDATA%\Ps5SubTranslator\profiles\<game>\`, copy the template below
+   into `profile.md` there, fill it in, and select it in "Hồ sơ game". Each profile gets its own translation cache
+   (`caches\<game>.json`) and glossary (`profiles\<game>\glossary.json`). A colour theme `theme.json` is optional; the
+   background picture is picked in the app ("Ảnh nền" next to "Sửa hồ sơ"). To ship a profile with the app, put the
+   same folder (without the picture) under `pc\profiles\` in the repo.
 2. **Subtitle region:** "Chọn vùng phụ đề". Draw it around the lowest two or three subtitle rows, centred, with some
    margin. Leave out the minimap and the HUD corners.
 3. **TV look:** in "Phụ đề trên TV", choose "Ngay trên sub game" or "Ngay dưới sub game", "Viền mảnh" and
@@ -93,7 +94,7 @@ CHARACTERS (one block per character; the app sends only the ones in the current 
 
 ## 5. What the general standard already covers
 
-`profiles\default.md` is sent with every game, before the game profile: short subtitle style, names kept in
+`profiles\default\profile.md` is sent with every game, before the game profile: short subtitle style, names kept in
 English, titles translated ("Professor X" = "giáo sư X"), spells and foreign words kept, pronouns by setting
 (historical, modern, school) and by relationship, a player-made hero of unknown gender, and OCR noise (stray HUD
 words, lines cut short). A game profile only needs what is specific to its game.

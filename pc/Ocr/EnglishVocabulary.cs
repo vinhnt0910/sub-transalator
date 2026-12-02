@@ -67,7 +67,8 @@ public sealed class EnglishVocabulary
     var profiles = Path.Combine(dataFolder, "profiles");
     if (Directory.Exists(profiles))
     {
-      files.AddRange(Directory.GetFiles(profiles, "*.glossary.json"));
+      files.AddRange(Directory.GetFiles(profiles, "glossary.json", SearchOption.AllDirectories));
+      files.AddRange(Directory.GetFiles(profiles, "*.glossary.json"));   // old flat layout, before the first start
     }
 
     Parallel.ForEach(files.Where(File.Exists), file =>

@@ -312,8 +312,9 @@ public partial class MainWindow : Window, IRemoteControl
     (RemoteSettingKeys.Scale, "Cỡ chữ", TvScaleBox, null),
     (RemoteSettingKeys.Weight, "Độ đậm", TvWeightBox, null),
     (RemoteSettingKeys.TextColor, "Màu chữ", TvColorBox, TvStyleOptions.TextColors.Select(o => o.Value).ToList()),
-    (RemoteSettingKeys.SpeakerColor, "Màu tên nhân vật", TvSpeakerColorBox,
-      TvStyleOptions.SpeakerColors.Select(o => o.Value.StartsWith('#') ? o.Value : string.Empty).ToList()),
+    (RemoteSettingKeys.SpeakerColor, "Tên nhân vật", TvSpeakerColorBox,
+      TvStyleOptions.SpeakerColors.Select(o => o.Value.StartsWith('#') ? o.Value
+        : o.Value == TvStyleOptions.SpeakerColorHidden ? "none" : string.Empty).ToList()),   // "none": the phone's "no name" swatch
     (RemoteSettingKeys.Background, "Nền chữ", TvBackgroundBox, null),
     (RemoteSettingKeys.BoxColor, "Khung dịch màn hình", TvBoxColorBox, null),
     (RemoteSettingKeys.Transition, "Chuyển câu", TvTransitionBox, null),
@@ -549,7 +550,8 @@ public partial class MainWindow : Window, IRemoteControl
     if (picker.ShowDialog() == true && picker.Result is { } region)
     {
       _services.UserSettings.SaveRegion(region);
-      StatusText.Text = "Đã lưu vùng phụ đề.";
+      _profile.SaveSubtitleRegion(region);   // each game draws its subtitle in its own place
+      StatusText.Text = _profile.Current.Length > 0 ? "Đã lưu vùng phụ đề cho game này." : "Đã lưu vùng phụ đề.";
     }
   }
 
@@ -757,6 +759,43 @@ public partial class MainWindow : Window, IRemoteControl
     BackgroundImage.Visibility = BackgroundShade.Visibility = Visibility.Visible;
   }
 
+  /// <summary>Lets the player pick the background picture of the selected profile (or of all games when none is selected).</summary>
+  private void OnPickBackground(object sender, RoutedEventArgs e)
+  {
+    var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Ảnh (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png", Title = "Chọn ảnh nền" };
+    if (dialog.ShowDialog(this) != true)
+    {
+      return;
+    }
+
+    try
+    {
+      _profile.SetBackground(dialog.FileName);
+      StatusText.Text = _profile.Current.Length > 0 ? $"Đã đổi ảnh nền của hồ sơ {_profile.Current}." : "Đã đổi ảnh nền chung.";
+    }
+    catch (DomainException ex)
+    {
+      StatusText.Text = ex.Message;
+    }
+    catch (IOException ex)
+    {
+      StatusText.Text = "Không chép được ảnh: " + ex.Message;
+    }
+  }
+
+  private void OnClearBackground(object sender, RoutedEventArgs e)
+  {
+    try
+    {
+      _profile.ClearBackground();
+      StatusText.Text = "Đã bỏ ảnh nền riêng; dùng ảnh nền chung nếu có.";
+    }
+    catch (IOException ex)
+    {
+      StatusText.Text = "Không xoá được ảnh: " + ex.Message;
+    }
+  }
+
   /// <summary>Imports a game's own translation (neutral JSON exported by a per-game tool) into the cache.</summary>
   private async void OnImportGameText(object sender, RoutedEventArgs e)
   {
@@ -787,10 +826,10 @@ public partial class MainWindow : Window, IRemoteControl
     }
   }
 
-  /// <summary>Opens the selected profile in the default editor, or the profiles folder when none is selected.</summary>
+  /// <summary>Opens the selected profile in the default editor, or the general standard when none is selected.</summary>
   private void OnEditGameProfile(object sender, RoutedEventArgs e)
   {
-    var target = _profile.CurrentPath.Length > 0 ? _profile.CurrentPath : _profile.Folder;
+    var target = _profile.CurrentPath.Length > 0 ? _profile.CurrentPath : _profile.CurrentFolder;
     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
     StatusText.Text = "Sửa xong, chọn lại hồ sơ trong danh sách để áp dụng.";
   }
