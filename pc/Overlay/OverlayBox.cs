@@ -29,4 +29,14 @@ public sealed record OverlayBox(
   /// </summary>
   [JsonPropertyName("row")]
   public double RowHeight { get; init; }
+
+  /// <summary><see cref="PanelKind"/>, <see cref="HintKind"/>, or empty for a plain block.</summary>
+  [JsonPropertyName("kind")]
+  public string Kind { get; init; } = string.Empty;
+
+  /// <summary>Paragraphs drawn from the top of a panel that has room below for a longer Vietnamese text.</summary>
+  public const string PanelKind = "panel";
+
+  /// <summary>A button hint: kept on one line, shrunk when the Vietnamese is longer.</summary>
+  public const string HintKind = "hint";
 }

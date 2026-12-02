@@ -21,6 +21,12 @@ public sealed class TranslationService
   public const string CacheProvider = "cache";
 
   private const int RaceWidth = 2;
+  private const int RefineTimeoutMs = 15_000;              // a background refinement gives up after this
+  private const double RefineShowBelowSimilarity = 0.6;    // the refined text replaces the shown draft only below this
+  private const string RefineSuffix = "-refine";           // usage rows of background refinements
+  private const string DownSuffix = "-down";               // usage rows: the draft provider went down...
+  private const string UpSuffix = "-up";                   // ...or came back
+  private readonly ProviderHealth _draftHealth = new();
 
   private readonly IReadOnlyDictionary<string, ITranslationProvider> _providers;
   private readonly TranslationCache _cache;
@@ -31,6 +37,7 @@ public sealed class TranslationService
   private readonly UsageMeter _usage;
   private readonly RecentShortLines _shortLines;
   private readonly GameProfile _profile;
+  private readonly ComparisonLog _comparisons;
   private readonly ConcurrentDictionary<string, Task<TranslationResult>> _inFlight = new();
 
   /// <summary>Constructor.</summary>
@@ -50,6 +57,7 @@ public sealed class TranslationService
     _userSettings = userSettings;
     _settings = options.Value;
     _logger = logger;
+    _comparisons = new ComparisonLog(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ps5SubTranslator"));
   }
 
   /// <summary>Streams when someone wants the partial text, otherwise asks for the whole reply.</summary>
@@ -98,6 +106,12 @@ public sealed class TranslationService
   /// <summary>Selected game profile (names, pronoun pairs, per-game settings).</summary>
   public GameProfile Profile => _profile;
 
+  /// <summary>
+  /// True when <paramref name="english"/> is exactly a stored line (the game's own text, or one translated before),
+  /// so it is real game text even when it holds an interface phrase ("Enhance Attack Power").
+  /// </summary>
+  public bool IsKnownLine(string english) => _cache.Contains(english);
+
   /// <summary>Cost and timing meter of this run.</summary>
   public UsageMeter Usage => _usage;
 
@@ -108,8 +122,12 @@ public sealed class TranslationService
   /// Translates one live subtitle. When the same text is already being translated (the pipeline re-reads a line before
   /// the first answer is back), the caller waits for that answer instead of paying for a second AI call.
   /// </summary>
-  public async Task<TranslationResult> TranslateLine(TranslationPrompt prompt, CancellationToken cancellationToken, Action<string>? onPartial = null)
+  /// <param name="prompt">The line and its context.</param>
+  /// <param name="cancellationToken">Stops the request.</param>
+  /// <param name="callbacks">Streamed text, the draft and a later better translation, for a caller that shows them.</param>
+  public async Task<TranslationResult> TranslateLine(TranslationPrompt prompt, CancellationToken cancellationToken, LineCallbacks? callbacks = null)
   {
+    callbacks ??= new LineCallbacks();
     var stopwatch = Stopwatch.StartNew();
     var key = SubtitleText.CacheKey(prompt.Text);
     while (true)
@@ -138,7 +156,7 @@ public sealed class TranslationService
 
       try
       {
-        var result = await TranslateUncached(prompt, stopwatch, onPartial, cancellationToken);
+        var result = await TranslateUncached(prompt, stopwatch, callbacks, cancellationToken);
         own.SetResult(result);
         return result;
       }
@@ -159,8 +177,9 @@ public sealed class TranslationService
     }
   }
 
-  private async Task<TranslationResult> TranslateUncached(TranslationPrompt prompt, Stopwatch stopwatch, Action<string>? onPartial, CancellationToken cancellationToken)
+  private async Task<TranslationResult> TranslateUncached(TranslationPrompt prompt, Stopwatch stopwatch, LineCallbacks callbacks, CancellationToken cancellationToken)
   {
+    var onPartial = callbacks.Partial;
     prompt = prompt
       .WithKnownTranslations(line => _cache.TryGet(line, out var vietnamese) ? vietnamese : null)
       .WithGlossary(_glossary.Find([prompt.Text]));
@@ -170,6 +189,15 @@ public sealed class TranslationService
     var pair = _profile.PairHintFor(prompt);
     prompt = prompt.WithCharacterNotes(pair.Length == 0 ? notes : notes + "\n\nPRONOUNS FOR THIS LINE (mandatory): " + pair);
     var providers = OrderedProviders().ToList();
+    if (callbacks.Draft is not null && providers.Count > 0 && DraftProviderBesides(providers[0]) is { } draft)
+    {
+      var refined = await DraftThenRefine(providers[0], draft, prompt, callbacks, cancellationToken);
+      if (refined is not null)
+      {
+        return Accept(prompt, refined.Value.Text, refined.Value.Provider, stopwatch);
+      }
+    }
+
     var raced = _settings.RaceProviders ? providers.Take(RaceWidth).ToList() : providers.Take(1).ToList();
     var winner = await Race(raced, prompt, onPartial, cancellationToken);
     if (winner is not null)
@@ -187,6 +215,165 @@ public sealed class TranslationService
     }
 
     throw new DomainException("TRANSLATION_ALL_PROVIDERS_FAILED", "No AI provider could translate the subtitle.");
+  }
+
+  /// <summary>The configured draft provider when it has a key and is not <paramref name="preferred"/> itself.</summary>
+  private ITranslationProvider? DraftProviderBesides(ITranslationProvider preferred) =>
+    _settings.DraftProvider.Length > 0
+    && _providers.TryGetValue(_settings.DraftProvider, out var draft) && draft.IsConfigured && draft != preferred
+      ? draft
+      : null;
+
+  /// <summary>
+  /// Asks the preferred and the draft provider at once. A draft that comes first goes to the Draft callback (shown at
+  /// once). With <see cref="TranslatorSettings.RefineInBackground"/> the draft is the line's translation: the preferred
+  /// provider keeps working in the background, its translation replaces the draft in the cache for next time, and it
+  /// goes to the Refined callback only when it says something clearly different. Otherwise the preferred provider has
+  /// <see cref="TranslatorSettings.RefineWaitMs"/> to replace the draft before the draft is kept.
+  /// </summary>
+  private async Task<(string Text, string Provider)?> DraftThenRefine(ITranslationProvider preferred, ITranslationProvider draft, TranslationPrompt prompt, LineCallbacks callbacks, CancellationToken cancellationToken)
+  {
+    var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    var watch = Stopwatch.StartNew();
+    // With DraftOnly the preferred provider works in the background only: it neither streams to nor wins the TV.
+    var best = TryProvider(preferred, ct => Ask(preferred, prompt, _settings.DraftOnly ? null : callbacks.Partial, ct), cancel.Token);
+    // While the draft provider is down, lines go to the preferred provider, with a probe of the draft provider now and
+    // then (ProviderHealth).
+    var useDraft = !_settings.DraftOnly || _draftHealth.ShouldTry();
+    var quick = useDraft ? Hedged(draft, prompt, cancel.Token) : Task.FromResult<string?>(null);
+    var isRefiningLater = false;
+    try
+    {
+      if (!_settings.DraftOnly && await Task.WhenAny(best, quick) == best)
+      {
+        var bestFirst = await best;
+        if (bestFirst is not null)
+        {
+          await cancel.CancelAsync();   // the good translation is already here: no draft needed
+          return (bestFirst, preferred.Name);
+        }
+
+        return await quick is { } fallback ? (fallback, draft.Name) : null;
+      }
+
+      var quickText = await quick;
+      if (_settings.DraftOnly && useDraft)
+      {
+        if (quickText is null && !_draftHealth.IsDown)
+        {
+          quickText = await Hedged(draft, prompt, cancel.Token);   // a hiccup: once more
+        }
+
+        TrackDraftHealth(draft.Name, quickText is not null);
+      }
+
+      var draftMs = watch.ElapsedMilliseconds;
+      var shown = quickText is null ? null : CleanReply(quickText, prompt);
+      if (shown is not null)
+      {
+        callbacks.Draft?.Invoke(shown);
+        if (_settings.RefineInBackground || _settings.DraftOnly)
+        {
+          isRefiningLater = true;
+          _ = RefineLater(new RefineJob(best, preferred.Name, draft.Name, prompt, shown, draftMs, watch), callbacks.Refined, cancel);
+          return (quickText!, draft.Name);
+        }
+      }
+      else if (_settings.DraftOnly)
+      {
+        return await best is { } fallback ? (fallback, preferred.Name) : null;   // the draft provider failed
+      }
+
+      var finished = await Task.WhenAny(best, Task.Delay(_settings.RefineWaitMs, cancellationToken));
+      var bestText = finished == best ? await best : null;
+      if (bestText is not null)
+      {
+        return (bestText, preferred.Name);
+      }
+
+      await cancel.CancelAsync();
+      return quickText is null ? null : (quickText, draft.Name);
+    }
+    finally
+    {
+      if (!isRefiningLater)
+      {
+        cancel.Dispose();
+      }
+    }
+  }
+
+  /// <summary>
+  /// Asks <paramref name="provider"/> for the line and, when it has not answered after
+  /// <see cref="TranslatorSettings.DraftHedgeAfterMs"/>, asks again in parallel; the first usable answer wins. Groq's
+  /// answers usually take 0.5-0.9 s but now and then one hangs for seconds (22.7 s once in a test); a second request
+  /// usually lands on another server.
+  /// </summary>
+  private async Task<string?> Hedged(ITranslationProvider provider, TranslationPrompt prompt, CancellationToken cancellationToken)
+  {
+    using var both = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    var first = TryProvider(provider, ct => provider.TranslateLine(prompt, ct), both.Token);
+    if (_settings.DraftHedgeAfterMs < 0
+      || (_settings.DraftHedgeAfterMs > 0 && await Task.WhenAny(first, Task.Delay(_settings.DraftHedgeAfterMs, cancellationToken)) == first))
+    {
+      return await first;   // hedging off, or the first answer came in time
+    }
+
+    var second = TryProvider(provider, ct => provider.TranslateLine(prompt, ct), both.Token);
+    var done = await Task.WhenAny(first, second);
+    var text = await done ?? await (done == first ? second : first);
+    await both.CancelAsync();   // the slower one is no longer needed
+    return text;
+  }
+
+  /// <summary>Counts a draft line's outcome; logs when the draft provider goes down or comes back.</summary>
+  private void TrackDraftHealth(string draftName, bool isOk)
+  {
+    if (isOk ? _draftHealth.RecordSuccess() : _draftHealth.RecordFailure())
+    {
+      var isDown = _draftHealth.IsDown;
+      _usage.RecordTiming(draftName + (isDown ? DownSuffix : UpSuffix), 0, isDown ? CallOutcome.Failed : CallOutcome.Ok);
+      _logger.LogWarning("Draft provider {Provider} is {State}", draftName, isDown ? "down: lines go to the preferred provider" : "back");
+    }
+  }
+
+  /// <summary>
+  /// Waits for the preferred provider after the draft became the line's translation: its translation is remembered
+  /// for next time, written next to the draft in the <see cref="ComparisonLog"/>, and passed to
+  /// <paramref name="onRefined"/> when it differs clearly from the draft.
+  /// </summary>
+  private async Task RefineLater(RefineJob job, Action<string>? onRefined, CancellationTokenSource cancel)
+  {
+    try
+    {
+      cancel.CancelAfter(RefineTimeoutMs);
+      var reply = await job.Best;
+      if (reply is null || CleanReply(reply, job.Prompt) is not { } better)
+      {
+        return;
+      }
+
+      _cache.Set(job.Prompt.Text, better);
+      _shortLines.Add(job.Prompt.Text, job.Prompt.Speaker, better);
+      _usage.RecordLine(job.Prompt.Text, job.PreferredName + RefineSuffix);
+      _comparisons.Record(_profile.Current, job, better, job.Watch.ElapsedMilliseconds);
+      if (SubtitleText.Similarity(better, job.Shown) < RefineShowBelowSimilarity)
+      {
+        onRefined?.Invoke(better);
+      }
+    }
+    finally
+    {
+      cancel.Dispose();
+    }
+  }
+
+  /// <summary>The reply as it would be shown (notes and echoed speaker label removed), or null when unusable.</summary>
+  private static string? CleanReply(string reply, TranslationPrompt prompt)
+  {
+    var cleaned = TranslationPrompt.CleanLineReply(reply);
+    var text = cleaned is null ? null : TranslationPrompt.StripSpeakerEcho(cleaned, prompt.Speaker);
+    return string.IsNullOrWhiteSpace(text) ? null : text;
   }
 
   private TranslationResult Accept(TranslationPrompt prompt, string reply, string provider, Stopwatch stopwatch)

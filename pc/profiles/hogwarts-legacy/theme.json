@@ -1,0 +1,28 @@
+{
+  // Hogwarts Legacy: misty night-blue Highlands, castle stone grey, the warm gold of the logo.
+  // Colours are "#RRGGBB" or "#AARRGGBB" (AA = opacity, 00 clear .. FF solid).
+  "Background": "#0A0D14",
+  "GlowLow": "#2A3A5C",
+  "GlowHigh": "#E8D4A0",
+  "Card": "#121722",
+  "CardBorder": "#4A4A5C",
+  "Control": "#141A26",
+  "ControlBorder": "#3E465A",
+  "Text": "#E8E6E1",
+  "TextStrong": "#FAF8F2",
+  "Muted": "#A3A3AE",
+  "Label": "#D9B36A",
+  "Highlight": "#F0D9A0",
+  "Accent": "#C9A04E",
+  "AccentFrom": "#E6C47A",
+  "AccentTo": "#7A5A24",
+  "TitleFrom": "#FAF3DE",
+  "TitleVia": "#E6C47A",
+  "TitleTo": "#A9BEDC",
+  "Info": "#A9C4F0",
+  "InfoBackground": "#0E1422",
+  "InfoBorder": "#33486E",
+  "GlassTint": "#70141A2A",
+  "GlassBlur": 30,
+  "Corner": 8
+}

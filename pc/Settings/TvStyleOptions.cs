@@ -6,6 +6,12 @@ public static class TvStyleOptions
   /// <summary><see cref="TvStyle.SpeakerColor"/>: same colour as the text.</summary>
   public const string SpeakerColorText = "text";
 
+  /// <summary>
+  /// <see cref="TvStyle.SpeakerColor"/>: no name on the TV. The name is still read and sent to the AI (it picks the
+  /// pronouns by it); only the Vietnamese line is shown.
+  /// </summary>
+  public const string SpeakerColorHidden = "hidden";
+
   /// <summary>Default <see cref="TvStyle.SpeakerColor"/>: amber, readable over most scenes.</summary>
   public const string DefaultSpeakerColor = "#FBBF24";
 
@@ -15,6 +21,21 @@ public static class TvStyleOptions
   /// <summary>Looks of the screen translation boxes.</summary>
   public static readonly IReadOnlyList<(string Label, string Value)> BoxColors =
     [("Trùng màu menu game", BoxColorMenu), ("Nền tối", "dark")];
+
+  /// <summary>
+  /// Default <see cref="TvStyle.Transition"/>: the next line replaces the shown one in place with a short cross-fade,
+  /// like film and game subtitles. Whole-line subtitles read more easily in place than scrolling (Ofcom, live-caption
+  /// studies), and text that does not move while it is read tires the eye less (Google's caption stability study).
+  /// </summary>
+  public const string DefaultTransition = "fade";
+
+  /// <summary>Roll-up: the line being read moves up into a smaller, dimmer previous line when the next one comes.</summary>
+  public const string RollUpTransition = "rollup";
+
+  /// <summary>Line changes on the TV.</summary>
+  public static readonly IReadOnlyList<(string Label, string Value)> Transitions =
+    [("Thay tại chỗ – như phụ đề phim (khuyên dùng)", DefaultTransition),
+     ("Cuộn 2 dòng – câu trước thu nhỏ, mờ phía trên", RollUpTransition), ("Hiện tức thì", "none")];
 
   /// <summary>Default <see cref="TvStyle.ScalePercent"/>: the game's own subtitle size.</summary>
   public const int DefaultScale = 100;
@@ -82,6 +103,7 @@ public static class TvStyleOptions
   /// </summary>
   public static readonly IReadOnlyList<(string Label, string Value)> SpeakerColors =
   [
+    ("Không hiện tên", SpeakerColorHidden),
     ("Giống màu chữ", SpeakerColorText),
     ("Vàng hổ phách", DefaultSpeakerColor), ("Vàng chanh", "#FDE047"), ("Vàng kim", "#E8C15A"), ("Cam", "#FB923C"),
     ("Đỏ san hô", "#F87171"), ("Hồng", "#F472B6"), ("Hồng phấn", "#F9A8D4"), ("Tím", "#A78BFA"),

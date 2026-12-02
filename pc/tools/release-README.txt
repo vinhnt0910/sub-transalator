@@ -1,4 +1,4 @@
-PS5 Subtitle 1.0.2
+PS5 Subtitle 1.0.4
 ==================
 
 Translates PS5 game subtitles and menus to Vietnamese and shows them on an Android / Google TV over the game.
@@ -6,10 +6,10 @@ Translates PS5 game subtitles and menus to Vietnamese and shows them on an Andro
 Contents
 --------
 app\Ps5SubTranslator.exe        PC app (self-contained: no .NET install needed)
-app\tv\PS5-Subtitle-TV.apk      TV app 1.0 (installed from the PC app, tab "Ket noi")
+app\tv\PS5-Subtitle-TV.apk      TV app 1.6 (installed from the PC app, tab "Ket noi")
 app\bridge\                     PS5 Remote Play bridge (receives the PS5 picture)
 app\tools\adb.exe               Android Debug Bridge, used to install the TV app
-app\profiles\default.md         General translation standard (copied to the user folder on first start)
+app\profiles\                   General translation standard and game profiles (copied to the user folder on first start)
 app\Models\                     Text recognition model (PaddleOCR)
 app\licenses\                   Third-party licenses and the bridge source code
 

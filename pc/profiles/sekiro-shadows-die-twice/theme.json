@@ -1,0 +1,28 @@
+{
+  // Sekiro: dusk over Ashina. Plum night, sakura-pink sky, Wolf's vermilion scarf, aged gold, snowy roofs.
+  // Colours are "#RRGGBB" or "#AARRGGBB" (AA = opacity, 00 clear .. FF solid).
+  "Background": "#0F0A12",
+  "GlowLow": "#C2452D",
+  "GlowHigh": "#E9B7CC",
+  "Card": "#1A1118",
+  "CardBorder": "#6A4452",
+  "Control": "#1C1219",
+  "ControlBorder": "#5A3A47",
+  "Text": "#F1E6E4",
+  "TextStrong": "#FFF5F2",
+  "Muted": "#B49AA4",
+  "Label": "#E0A867",
+  "Highlight": "#F6C7B0",
+  "Accent": "#D9512C",
+  "AccentFrom": "#EE6A3C",
+  "AccentTo": "#7A1F24",
+  "TitleFrom": "#FFF1EA",
+  "TitleVia": "#F0B6C8",
+  "TitleTo": "#E0A867",
+  "Info": "#F6C7B0",
+  "InfoBackground": "#1A0F12",
+  "InfoBorder": "#7A4A4A",
+  "GlassTint": "#70301424",
+  "GlassBlur": 28,
+  "Corner": 4
+}

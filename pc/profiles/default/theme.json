@@ -1,0 +1,28 @@
+{
+  // Default look (Phantom Blade Zero mood): ink black, blood red, old gold, sharp blade corners.
+  // Colours are "#RRGGBB" or "#AARRGGBB" (AA = opacity, 00 clear .. FF solid).
+  "Background": "#0A0908",
+  "GlowLow": "#A4161A",
+  "GlowHigh": "#C9A24B",
+  "Card": "#121010",
+  "CardBorder": "#5A3A30",
+  "Control": "#161312",
+  "ControlBorder": "#4A3A32",
+  "Text": "#EDE6D6",
+  "TextStrong": "#F7F0E0",
+  "Muted": "#A89C88",
+  "Label": "#C9A24B",
+  "Highlight": "#E9C46A",
+  "Accent": "#D7263D",
+  "AccentFrom": "#E63946",
+  "AccentTo": "#5C0A12",
+  "TitleFrom": "#F3E9D2",
+  "TitleVia": "#C9A24B",
+  "TitleTo": "#D7263D",
+  "Info": "#E3C988",
+  "InfoBackground": "#141008",
+  "InfoBorder": "#6A5426",
+  "GlassTint": "#7A2A0C10",
+  "GlassBlur": 28,
+  "Corner": 3
+}

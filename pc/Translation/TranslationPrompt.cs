@@ -20,8 +20,10 @@ public sealed partial class TranslationPrompt
     "him \"con\"); when it is not given, do not assume the line is Kratos talking to Atreus. The text comes from OCR " +
     "and may contain small recognition errors: silently correct them. Always translate the line, even when the " +
     "speaker or listener is unknown: then use the most likely pronouns or neutral wording, never ask for more " +
-    "context. Reply with the Vietnamese translation only: no quotes, no notes, no explanation, never mention OCR or " +
-    "your reasoning.";
+    "context. Keep swearing exactly as strong as the English, never stronger (\"the hell?!\" = \"cái quái gì?!\"). " +
+    "Translate idioms by their meaning, not word by word (\"Easy there.\" = \"Bình tĩnh nào.\", \"Tell me about it.\" = " +
+    "\"Đúng thế còn gì.\"). Reply with the Vietnamese translation only: no speaker name in front, no quotes, no " +
+    "notes, no explanation, never mention OCR or your reasoning.";
 
   /// <summary>Instructions for translating many on-screen texts (menus, item descriptions) in one request.</summary>
   public const string BatchInstructions =
@@ -143,10 +145,10 @@ public sealed partial class TranslationPrompt
   /// <summary>True when the text reads like a model's note about the line rather than a translation.</summary>
   public static bool LooksLikeCommentary(string text) => CommentaryMarker().IsMatch(text);
 
-  [GeneratedRegex(@"^\s*(?<name>[\p{L}'’\-]+(?: [\p{L}'’\-]+){0,2})\s*:\s*")]
+  [GeneratedRegex(@"^\s*(?<name>[\p{L}\p{N}'’\-]+(?: [\p{L}'’\-]+){0,2})\s*:\s*")]
   private static partial Regex LeadingLabel();
 
-  [GeneratedRegex(@"\bOCR\b|\blikely\b|\bgarbled\b|\btranslat|\bI can'?t\b|\bCould you\b|\blooks like\b|\bnoise\b|\breliabl|\bHmm\b|\bplausible\b", RegexOptions.IgnoreCase)]
+  [GeneratedRegex(@"\bOCR\b|\blikely\b|\bgarbled\b|\btranslat|\bI can'?t\b|\bCould you\b|\blooks like\b|\bnoise\b|\breliabl|\bHmm\b|\bplausible\b|^\s*Note\b|\bthe line\b|\bspeaker (?:tag|prefix|label)\b|\bI'?ve (?:kept|used|rendered)\b|\brendered\b", RegexOptions.IgnoreCase)]
   private static partial Regex CommentaryMarker();
 
   /// <summary>User message for a live subtitle.</summary>

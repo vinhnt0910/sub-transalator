@@ -44,4 +44,7 @@ public sealed class TvStyle
 
   /// <summary>Screen translation boxes: "menu" (painted in the menu's own colour) or "dark" (dark glass).</summary>
   public string BoxColor { get; set; } = TvStyleOptions.BoxColorMenu;
+
+  /// <summary>How one line gives way to the next on the TV: "rollup", "fade" or "none" ("slide" from 1.0.2 = rollup).</summary>
+  public string Transition { get; set; } = TvStyleOptions.DefaultTransition;
 }

@@ -58,6 +58,8 @@ public sealed class SubtitleServer : IAsyncDisposable
   private volatile bool _isShowingSubtitle;
   private const int BaseFontSize = 26;            // sp on the TV at 100% scale
   private const int GameRowSamples = 5;           // OCR reads of the subtitle a game's text size is measured from, once
+  private const double MinGameRow = 0.012;         // 13 px of 1080: smaller is a speck or a misread, not a subtitle row
+  private const double MaxGameRow = 0.08;          // 86 px of 1080: larger is a title card or two rows read as one
   private readonly List<double> _gameRows = [];
   private const double MinMoveShare = 0.008;      // smaller moves (OCR jitter, < 1% of the height) are not sent
   private readonly CancellationTokenSource _stop = new();
@@ -119,12 +121,15 @@ public sealed class SubtitleServer : IAsyncDisposable
   /// <summary>Connects the phone remote page to the app; until then its API answers 503.</summary>
   public void SetRemote(IRemoteControl remote) => _remote = remote;
 
-  /// <summary>Shows a subtitle line on every TV.</summary>
-  public Task SendSubtitle(string vietnamese, string english)
+  /// <summary>
+  /// Shows a subtitle line on every TV. <paramref name="lineId"/> names the game line it belongs to: the TV slides a
+  /// new line in, and fades a draft, a streamed part or a better translation of the same line in place.
+  /// </summary>
+  public Task SendSubtitle(string vietnamese, string english, long lineId = 0)
   {
     _isShowingSubtitle = vietnamese.Length > 0;
     _sentBounds = _textBounds;
-    return Broadcast(new { type = "subtitle", seq = Interlocked.Increment(ref _sequence), vi = vietnamese, en = english, speaker = string.Empty, cover = Cover() });
+    return Broadcast(new { type = "subtitle", seq = Interlocked.Increment(ref _sequence), line = lineId, vi = vietnamese, en = english, speaker = string.Empty, cover = Cover() });
   }
 
   /// <summary>The panel over the game's own subtitle, or null when covering is off or the text position is unknown.</summary>
@@ -440,9 +445,9 @@ public sealed class SubtitleServer : IAsyncDisposable
   /// </summary>
   public Task ReportGameRow(double rowHeight)
   {
-    if (rowHeight <= 0 || _profile.SubtitleRowHeight is not null)
+    if (rowHeight < MinGameRow || rowHeight > MaxGameRow || _profile.SubtitleRowHeight is not null)
     {
-      return Task.CompletedTask;
+      return Task.CompletedTask;   // no subtitle is this small (unreadable) or this large: a misread, not a row
     }
 
     double median;
@@ -514,6 +519,7 @@ public sealed class SubtitleServer : IAsyncDisposable
       sharp = style.IsSharp,
       speakerColor = style.SpeakerColor,
       boxColor = style.BoxColor,
+      transition = style.Transition,
       matchGame = true,   // the size is a percent of the game's own subtitle (once measured)
       gameRow = _profile.SubtitleRowHeight ?? 0,   // 0 until this game's subtitle size was measured
     });
