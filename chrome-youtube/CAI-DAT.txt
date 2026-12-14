@@ -1,0 +1,31 @@
+PHỤ ĐỀ VIỆT CHO YOUTUBE - CÁCH CÀI
+
+Dùng được trên Chrome, Edge, Brave hoặc Cốc Cốc (bản 116 trở lên), máy Windows, Mac hay Linux.
+
+1. Giải nén file zip vào một thư mục cố định, ví dụ Documents\phu-de-viet.
+   Đừng xoá hay di chuyển thư mục này sau khi cài: trình duyệt chạy tiện ích từ chính thư mục đó.
+2. Mở trang quản lý tiện ích:
+   - Chrome, Cốc Cốc: gõ chrome://extensions vào thanh địa chỉ
+   - Edge: edge://extensions
+   - Brave: brave://extensions
+3. Bật "Chế độ dành cho nhà phát triển" (Developer mode), thường ở góc trên bên phải.
+4. Bấm "Tải tiện ích đã giải nén" (Load unpacked) và chọn thư mục đã giải nén
+   (thư mục có file manifest.json bên trong).
+5. Bấm biểu tượng ghép hình trên thanh công cụ, ghim "Phụ đề Việt cho YouTube" cho dễ mở.
+
+DÙNG LẦN ĐẦU
+- Bấm biểu tượng tiện ích để mở cài đặt.
+- "Dịch bằng":
+  - Google Dịch: miễn phí, không cần gì thêm.
+  - Claude AI: dịch tự nhiên hơn, xưng hô tốt hơn. Cần API key của riêng bạn
+    (tạo tại console.anthropic.com, trả phí theo lượng dùng). Key chỉ lưu trên máy bạn.
+- Mở một video YouTube có phụ đề (CC): phụ đề tiếng Việt hiện ngay trên video.
+- Video có phụ đề in sẵn trong hình: bật "Dịch chữ trong hình" (phím tắt Alt+Shift+T).
+
+CẬP NHẬT BẢN MỚI
+- Giải nén bản mới đè lên đúng thư mục cũ (thay hết các file).
+- Vào trang quản lý tiện ích, bấm nút tải lại (↻) trên thẻ "Phụ đề Việt cho YouTube",
+  rồi tải lại các tab YouTube đang mở. Cài đặt và API key vẫn được giữ.
+
+Lưu ý: mỗi lần mở trình duyệt, Chrome có thể nhắc tắt các tiện ích ở chế độ nhà phát triển.
+Bấm giữ lại (hoặc bỏ qua thông báo) là tiện ích vẫn chạy.

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Phụ đề Việt – Cài đặt</title>
+  <style>
+    body { font: 14px "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 16px; min-width: 320px; max-width: 520px; color: #1f1f1f; }
+    h1 { font-size: 17px; margin: 0 0 12px; }
+    label { display: block; margin: 12px 0 4px; font-weight: 600; }
+    .row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+    .row label { margin: 0; font-weight: normal; }
+    select, input[type=text], input[type=password], textarea { width: 100%; box-sizing: border-box; padding: 6px; font: inherit; }
+    textarea { min-height: 90px; resize: vertical; }
+    input[type=range] { width: 100%; }
+    .hint { color: #666; font-size: 12px; margin-top: 4px; }
+    #claude { border-left: 3px solid #d9d9d9; padding-left: 10px; }
+    button { margin-top: 16px; padding: 6px 12px; font: inherit; cursor: pointer; }
+    #saved { color: #1a7f37; margin-left: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Phụ đề Việt cho YouTube</h1>
+
+  <div class="row">
+    <input type="checkbox" id="enabled">
+    <label for="enabled">Bật dịch phụ đề</label>
+  </div>
+  <div class="row">
+    <input type="checkbox" id="autoCaptions">
+    <label for="autoCaptions">Tự bật phụ đề (CC) khi mở video</label>
+  </div>
+
+  <div class="row">
+    <input type="checkbox" id="screenText">
+    <label for="screenText">Dịch chữ trong hình (phụ đề cứng, chữ trên video)</label>
+  </div>
+  <div class="hint">Phím tắt: Alt+Shift+T.</div>
+  <label for="screenTextEngine">Đọc chữ trong hình bằng</label>
+  <select id="screenTextEngine">
+    <option value="local">Máy tính (miễn phí, nhanh; phụ đề chữ trắng có viền)</option>
+    <option value="claude">Claude (mọi loại chữ: biển hiệu, slide…; tốn phí API)</option>
+  </select>
+  <div class="hint">Đọc bằng máy tính thì phần dịch dùng mục "Dịch bằng" bên dưới.</div>
+
+  <label for="mode">Hiển thị</label>
+  <select id="mode">
+    <option value="both">Song ngữ (gốc + tiếng Việt)</option>
+    <option value="vi">Chỉ tiếng Việt</option>
+  </select>
+
+  <label for="fontScale">Cỡ chữ: <span id="fontScaleValue"></span>%</label>
+  <input type="range" id="fontScale" min="60" max="200" step="10">
+
+  <label for="provider">Dịch bằng</label>
+  <select id="provider">
+    <option value="claude">Claude AI (tự nhiên hơn, cần API key)</option>
+    <option value="google">Google Dịch (miễn phí, không cần key)</option>
+  </select>
+
+  <div id="claude">
+    <label for="claudeKey">API key Claude</label>
+    <input type="password" id="claudeKey" placeholder="sk-ant-..." autocomplete="off">
+    <div class="hint">Lấy key tại console.anthropic.com. Key chỉ lưu trên máy này.</div>
+    <label for="claudeModel">Model</label>
+    <select id="claudeModel">
+      <option value="claude-haiku-5-5">Haiku 5.5 — nhanh nhất, rẻ nhất (mặc định)</option>
+      <option value="claude-sonnet-5-5">Sonnet 5.5 — dịch hay hơn, đắt gấp ~20 lần</option>
+      <option value="claude-opus-5-5">Opus 5.5 — chậm hơn, đắt gấp ~40 lần</option>
+      <option value="claude-fable-5-2">Fable 5.2 — chậm nhất, đắt gấp ~80 lần</option>
+      <option value="">Khác (nhập mã model)…</option>
+    </select>
+    <input type="text" id="claudeModelOther" placeholder="ví dụ claude-haiku-5-5" hidden>
+    <div class="hint">Dịch phụ đề nên dùng Haiku hoặc Sonnet. Opus và Fable luôn suy nghĩ trước khi dịch nên chữ trong hình hiện chậm.</div>
+    <div class="row">
+      <input type="checkbox" id="carefulTranslation">
+      <label for="carefulTranslation">Dịch kỹ phụ đề CC (chậm hơn lúc bắt đầu, xưng hô tốt hơn)</label>
+    </div>
+    <div class="row">
+      <input type="checkbox" id="quickDraft">
+      <label for="quickDraft">Chữ trong hình: hiện ngay bản dịch nhanh của Google, rồi thay bằng bản của Claude</label>
+    </div>
+    <label for="glossary">Tên riêng / thuật ngữ</label>
+    <textarea id="glossary" placeholder="Kratos&#10;Mark Rober&#10;Ragnarok = Tận thế Ragnarok"></textarea>
+    <div class="hint">Mỗi dòng một mục: chỉ ghi tên là giữ nguyên tên đó; "A = B" là luôn dịch A thành B. Claude luôn làm theo danh sách này. Mỗi video, Claude cũng tự đọc cả phụ đề để ghi chú xưng hô và tên riêng.</div>
+  </div>
+
+  <button id="clearCache">Xoá bản dịch đã lưu</button><span id="saved"></span>
+
+  <script src="src/settings.js"></script>
+  <script src="src/options.js"></script>
+</body>
+</html>
