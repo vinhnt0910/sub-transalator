@@ -1,0 +1,17 @@
+{
+  "name": "ytvs-chrome-youtube",
+  "private": true,
+  "description": "Phụ đề Việt cho YouTube: Chrome extension; the local OCR is TypeScript, bundled by build.ps1.",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "onnxruntime-web": "^1.31.1"
+  }
+}
